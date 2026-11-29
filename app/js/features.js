@@ -397,13 +397,32 @@
   const synth = window.speechSynthesis;
   const mlVoice = () => (synth ? synth.getVoices().find((v) => /^ml/i.test(v.lang)) : null);
   if (synth && synth.addEventListener) synth.addEventListener('voiceschanged', () => {});
+  // listening history (this device): where each chapter was left, newest first
+  const hist = () => { const h = LS.get('ttsHist', []); return Array.isArray(h) ? h : []; };
+  const histFor = (b, c) => hist().find((x) => x.b === b && x.c === c);
+  function saveHist(b, c, v, done) {
+    const h = hist().filter((x) => !(x.b === b && x.c === c));
+    h.unshift({ b, c, v, t: Date.now(), done: !!done });
+    LS.set('ttsHist', h.slice(0, 40));
+  }
+  // where to start in this chapter: the verse given, else where it was left (unless it was heard to the end)
+  function resumeVerse(b, c) {
+    const h = histFor(b, c);
+    return h && !h.done ? h.v : null;
+  }
   function startTts(fromVerse) {
     if (!synth) { toast('ഈ ബ്രൗസറിൽ ശബ്ദവായന ലഭ്യമല്ല'); return; }
     const items = chapterItems(cur.book, cur.chapter);
     if (!items) return;
     tts.b = cur.book; tts.c = cur.chapter;
     tts.vs = [...P.verseMap(items).keys()];
+    if (fromVerse === undefined) {
+      const v = resumeVerse(tts.b, tts.c);
+      if (v && v !== tts.vs[0] && tts.vs.includes(v)) { fromVerse = v; toast(`${tts.c}:${v} മുതൽ തുടരുന്നു (ആദ്യം മുതൽ: ☰ → കേൾക്കുക)`, 3500); }
+    }
     tts.i = Math.max(0, tts.vs.indexOf(fromVerse || tts.vs[0]));
+    tts.hiddenAt = 0;
+    $('#playerPlay').classList.remove('pulse');
     tts.on = true;
     document.body.classList.add('playing');
     $('#player').hidden = false;
@@ -468,10 +487,17 @@
         u.lang = 'ml-IN';
         if (voice) u.voice = voice;
         u.rate = tts.rate;
-        if (k === 0) u.onstart = () => { if (token === tts.token && tts.i !== i) { tts.i = i; showSpeaking(); } };
+        u.onstart = () => {
+          if (token !== tts.token) return;
+          tts.lastStart = Date.now();
+          if (k !== 0) return;
+          if (tts.i !== i) { tts.i = i; showSpeaking(); }
+          saveHist(tts.b, tts.c, tts.vs[i]);
+        };
         if (i === tts.vs.length - 1 && k === parts.length - 1) u.onend = () => { if (token === tts.token && tts.playing) chapterEnd(); };
         u.onerror = (e) => {
-          if (token !== tts.token || e.error === 'interrupted' || e.error === 'canceled') return;
+          // (errors while the phone is locked are the lock stopping the speech: handled on unlock)
+          if (token !== tts.token || e.error === 'interrupted' || e.error === 'canceled' || document.visibilityState !== 'visible' || tts.hiddenAt) return;
           stopTts();
           toast('ശബ്ദവായന പരാജയപ്പെട്ടു' + (e.error ? ` (${e.error})` : '') + ' — മലയാളം ശബ്ദം ഇൻസ്റ്റാൾ ചെയ്തിട്ടുണ്ടോ എന്ന് നോക്കുക', 6000);
         };
@@ -483,6 +509,7 @@
   }
   function chapterEnd() {
     // the end of the chapter: on to the next one
+    saveHist(tts.b, tts.c, tts.vs[tts.vs.length - 1], true);
     chapterFinished(tts.b, tts.c);
     const nb = A.neighbours().next;
     if (!nb || cur.book !== tts.b || cur.chapter !== tts.c) { stopTts(); return; }
@@ -522,6 +549,7 @@
   $('#player').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
+    b.classList.remove('pulse');
     if (b.id === 'playerPlay') { if (tts.playing) pauseTts(); else speak(); }
     else if (b.id === 'playerPrev') { tts.i = Math.max(0, tts.i - 1); speak(); }
     else if (b.id === 'playerNext') { if (tts.i < tts.vs.length - 1) { tts.i++; speak(); } }
@@ -533,28 +561,81 @@
   });
   // back after the screen was locked or another app was on top: the phone has usually stopped the
   // speech by then, so go on from the verse that was being read
+  // (Android keeps saying it is still speaking after the lock, so it is not asked: the queue is
+  // always built again from that verse. If no word has started 2.5 s later, the browser wants a
+  // tap first: the player waits paused, its ▶ pulsing.)
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible' || !tts.on) return;
+    if (!tts.on) return;
+    if (document.visibilityState !== 'visible') { if (tts.playing) tts.hiddenAt = Date.now(); return; }
     keepAwake();
-    if (!tts.playing) return;
-    if (synth.paused) synth.resume();
+    const away = tts.hiddenAt ? Date.now() - tts.hiddenAt : 0;
+    tts.hiddenAt = 0;
+    if (!tts.playing || !away) return;
+    const t = Date.now();
+    speak();
     setTimeout(() => {
-      if (tts.on && tts.playing && document.visibilityState === 'visible' && !synth.speaking && !synth.pending) speak();
-    }, 400);
+      if (!tts.on || !tts.playing || (tts.lastStart || 0) >= t) return;
+      pauseTts();
+      $('#playerPlay').classList.add('pulse');
+      toast('തുടരാൻ ▶ അമർത്തുക', 4000);
+    }, 2500);
   });
   // the chapter is drawn again: keep the verse marked, or stop if the reader went elsewhere
   A.hooks.render.push(() => {
     if (tts.on && !tts.nav && (cur.book !== tts.b || cur.chapter !== tts.c)) stopTts();
     else if (tts.on) showSpeaking();
-    // ▶ കേൾക്കുക under the chapter title
+    // ▶ കേൾക്കുക under the chapter title (തുടരുക 3:8 when it was left part way)
     const title = $('.ch-title', A.reader);
-    if (title && synth && !$('.listen-btn', title)) title.insertAdjacentHTML('beforeend', '<button class="listen-btn" data-listen><svg><use href="#i-play"/></svg>കേൾക്കുക</button>');
+    if (title && synth && !$('.listen-btn', title)) {
+      const v = resumeVerse(cur.book, cur.chapter);
+      const label = v && v !== 1 ? `തുടരുക ${cur.chapter}:${v}` : 'കേൾക്കുക';
+      title.insertAdjacentHTML('beforeend', `<button class="listen-btn" data-listen><svg><use href="#i-play"/></svg>${label}</button>`);
+    }
   });
   A.reader.addEventListener('click', (e) => {
     if (!e.target.closest('[data-listen]')) return;
     e.stopPropagation();
     if (tts.on && tts.b === cur.book && tts.c === cur.chapter) stopTts(); else startTts();
   }, true);
+
+  // ☰ → കേൾക്കുക: this chapter (go on / from the start) and the chapters heard before
+  const dlgListen = listDialog('dlgListen', () => renderListen());
+  function openListen() { A.openDialog(dlgListen); renderListen(); }
+  function ago(t) {
+    const d = Math.floor((Date.now() - t) / 864e5);
+    if (d <= 0) return 'ഇന്ന്';
+    if (d === 1) return 'ഇന്നലെ';
+    return d < 30 ? `${d} ദിവസം മുമ്പ്` : new Date(t).toLocaleDateString('ml-IN');
+  }
+  function renderListen() {
+    const h = hist();
+    let html = '';
+    if (cur.book) {
+      const v = resumeVerse(cur.book, cur.chapter);
+      html += `<div class="listen-here"><div class="r-ref">${esc(A.bookName(cur.book))} ${cur.chapter}</div><div class="listen-btns">
+        ${v && v !== 1 ? `<button class="btn primary" data-listen-from="${v}"><svg><use href="#i-play"/></svg>${cur.chapter}:${v} മുതൽ തുടരുക</button>` : ''}
+        <button class="btn${v && v !== 1 ? '' : ' primary'}" data-listen-from="1"><svg><use href="#i-play"/></svg>ആദ്യം മുതൽ</button></div></div>`;
+    }
+    html += h.length
+      ? `<h3 class="sec-head">കേട്ടവ</h3>` + h.map((x) => `<button class="result listen-row" data-listen-hist="${esc(x.b)}/${x.c}/${x.done ? 1 : x.v}">
+          <div class="r-ref">${esc(A.bookName(x.b))} ${x.c}:${x.v} ${x.done ? '<span class="done-tick">✓ കേട്ടുതീർത്തു</span>' : ''}</div>
+          <div class="r-text">${ago(x.t)} · ${x.done ? 'വീണ്ടും കേൾക്കുക' : 'ഇവിടെനിന്ന് തുടരുക'}</div></button>`).join('') +
+        '<button class="btn sm listen-clear" data-listen-clear>പട്ടിക മായ്ക്കുക</button>'
+      : '<div class="empty-state"><svg><use href="#i-headphones"/></svg><p>ഇതുവരെ ഒന്നും കേട്ടിട്ടില്ല.</p></div>';
+    $('#listenBody').innerHTML = html;
+  }
+  dlgListen.addEventListener('click', async (e) => {
+    const from = e.target.closest('[data-listen-from]');
+    if (from) { dlgListen.close(); startTts(+from.dataset.listenFrom); return; }
+    const row = e.target.closest('[data-listen-hist]');
+    if (row) {
+      const [b, c, v] = row.dataset.listenHist.split('/');
+      A.openFromList(dlgListen, b, +c, { verse: +v });
+      setTimeout(() => { if (cur.book === b && cur.chapter === +c) startTts(+v); }, 50);
+      return;
+    }
+    if (e.target.closest('[data-listen-clear]') && await A.confirmBox('കേട്ടവയുടെ പട്ടിക മായ്ക്കട്ടെ?')) { LS.set('ttsHist', []); renderListen(); }
+  });
 
   // ======================= the verse bar: കൂടുതൽ =======================
   const bar = $('#actionbar');
@@ -976,7 +1057,7 @@
   // ======================= menu + deep links =======================
   Object.assign(A.hooks.menu, {
     plans: openPlans,
-    listen: () => { if (cur.book) startTts(); },
+    listen: () => openListen(),
     prayers: () => openPrayers('rosary'),
     stations: () => openPrayers('stations'),
     memory: openMemory,

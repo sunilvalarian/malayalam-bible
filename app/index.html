@@ -167,7 +167,7 @@
     <button data-menu="readings"><svg><use href="#i-cal"/></svg><span class="m-text">ഇന്നത്തെ വായനകൾ<small>ഇന്നത്തെ വചനവും ദിവ്യബലിയിലെ വായനകളും</small></span></button>
     <button data-menu="plans"><svg><use href="#i-plan"/></svg><span class="m-text">വായനാ പദ്ധതികൾ<small>ഒരു വർഷത്തിൽ ബൈബിൾ, ഗ്രൂപ്പ് വായന, ഓർമ്മപ്പെടുത്തൽ</small></span><span class="count" id="menuStreak"></span></button>
     <div class="menu-label">പ്രാർത്ഥനയും പഠനവും</div>
-    <button data-menu="listen"><svg><use href="#i-headphones"/></svg><span class="m-text">ഈ അധ്യായം കേൾക്കുക<small>വായിച്ചുകേൾപ്പിക്കും (ഫോണിലെ മലയാളം ശബ്ദം)</small></span></button>
+    <button data-menu="listen"><svg><use href="#i-headphones"/></svg><span class="m-text">കേൾക്കുക<small>ഈ അധ്യായം, നിർത്തിയിടത്തുനിന്ന് തുടരുക, കേട്ടവ</small></span></button>
     <button data-menu="prayers"><svg><use href="#i-rosary"/></svg>ജപമാല</button>
     <button data-menu="stations"><svg><use href="#i-cross"/></svg>കുരിശിന്റെ വഴി</button>
     <button data-menu="memory"><svg><use href="#i-brain"/></svg><span class="m-text">മനഃപാഠം<small>വാക്യങ്ങൾ കാണാപ്പാഠം പഠിക്കാൻ</small></span></button>
@@ -538,6 +538,15 @@
     <button class="icon-btn" data-close aria-label="അടയ്ക്കുക"><svg><use href="#i-x"/></svg></button>
   </div>
   <div class="sheet-body" id="reportsBody"></div>
+</dialog>
+
+<!-- ☰ → കേൾക്കുക: this chapter and the chapters heard before (js/features.js) -->
+<dialog class="sheet" id="dlgListen" aria-label="കേൾക്കുക">
+  <div class="sheet-head">
+    <h2 class="sheet-title"><svg><use href="#i-headphones"/></svg>കേൾക്കുക</h2>
+    <button class="icon-btn" data-close aria-label="അടയ്ക്കുക"><svg><use href="#i-x"/></svg></button>
+  </div>
+  <div class="sheet-body" id="listenBody"></div>
 </dialog>
 
 <!-- listening: the chapter read aloud (js/features.js) -->

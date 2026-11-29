@@ -2,7 +2,7 @@
  * app/og-index.json: where each chapter's JSON sits in app/js/data.js (byte offsets), and the book
  * names. functions/index.js reads it to put a shared verse into the link preview (the card WhatsApp,
  * Telegram, … show under a link like https://penuel.pages.dev/?v=GEN.3.15#/GEN/3/15): it fetches only
- * that chapter's bytes of data.js instead of the whole 5 MB.
+ * that chapter's bytes of data.js instead of the whole 13 MB.
  *
  *   node tools/build-og-index.js      (tools/build-data.js runs it after writing data.js)
  *
