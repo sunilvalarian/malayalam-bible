@@ -42,9 +42,9 @@
     const d = $('#' + id);
     views[id] = render;
     A.LISTS[id] = {
-      save: () => ({ top: $('.sheet-body', d).scrollTop, view: d.dataset.view || '', back: d.dataset.back || '' }),
+      save: () => ({ top: $('.sheet-body', d).scrollTop, view: d.dataset.view || '', back: d.dataset.backView || '' }),
       restore(s) { render(s.view); $('.sheet-body', d).scrollTop = s.top; },
-      back(s) { d.dataset.back = ''; render(s.back); },
+      back(s) { d.dataset.backView = ''; render(s.back); },
     };
     d.addEventListener('click', (e) => {
       const g = e.target.closest('[data-open]');
@@ -54,8 +54,8 @@
   }
   // the page now shown in d was opened from view back: Back (and the step's history entry) returns there
   function stepTo(d, back) {
-    d.dataset.back = back;
-    A.pushStep(d, () => { d.dataset.back = ''; views[d.id](back); });
+    d.dataset.backView = back;
+    A.pushStep(d, () => { d.dataset.backView = ''; views[d.id](back); });
   }
 
   // ======================= streak: the days something was read =======================
@@ -997,7 +997,7 @@
       stepTo(dlgNames, /^\d/.test(back) ? 'all' : back);
       return;
     }
-    if ((el = e.target.closest('[data-name-search]'))) { const q = el.dataset.nameSearch; dlgNames.close(); setTimeout(() => A.openSearchFor(q), 50); }
+    if ((el = e.target.closest('[data-name-search]'))) { const q = el.dataset.nameSearch; A.leaveList(dlgNames, () => A.openSearchFor(q)); }   // Back from the search returns to this page
   });
   dlgNames.addEventListener('input', (e) => {
     if (e.target.id !== 'nameFilter') return;
@@ -1277,7 +1277,7 @@
   if (!PARALLELS.length) $$('[data-menu="parallels"]').forEach((el) => el.remove());
   if (!synth) $$('[data-menu="listen"], [data-act="listen"]').forEach((el) => el.remove());
   // ☰ shows the streak next to the plans item
-  $('#btnMenu').addEventListener('click', () => {
+  A.hooks.menuShow.push(() => {
     const s = streak(), el = $('#menuStreak');
     if (el) el.textContent = s.n ? `🔥 ${s.n}` : '';
   });

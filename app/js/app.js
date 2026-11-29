@@ -240,7 +240,7 @@
   // js/features.js (reading plans, audio, prayers, …) hooks in here: render = a chapter was drawn,
   // selection = the selected verses changed, userdata = personal data came from another device / tab,
   // menu / open = ☰ items and ?open= deep links it handles
-  const hooks = { render: [], selection: [], userdata: [], content: [], menu: {}, open: {} };
+  const hooks = { render: [], selection: [], userdata: [], content: [], menuShow: [], menu: {}, open: {} };
   const runHooks = (name, arg) => hooks[name].forEach((fn) => { try { fn(arg); } catch (e) { console.error(e); } });
   const cur = { book: null, chapter: null };
   const selection = new Set();
@@ -844,10 +844,15 @@
       if (top === 'dlgEditor' && editorOpen()) { pushEntry(top, { dlg: top }); requestClose($('#dlgEditor')); return; }
       dropQuietly(top);
     }
-    if (k > 0) restoreEntry();   // went past everything that was open: show that entry's place
+    // went past everything that was open: show that entry's place; and when the last dialog closed
+    // onto an entry kept for a list or for ☰ (a page opened from it), that comes back
+    const s = history.state;
+    if (k > 0 || (!hist.stack.length && s && (s.list || s.menuBack))) restoreEntry();
   });
   $$('dialog').forEach((d) => {
     d.addEventListener('close', () => {
+      const fromMenu = d.dataset.fromMenu;
+      delete d.dataset.fromMenu;
       if (d.dataset.popClose) { delete d.dataset.popClose; return; }
       const i = hist.stack.lastIndexOf(d.id);
       if (i < 0) return;
@@ -857,6 +862,8 @@
         const it = hist.stack[j];
         if (j === i || (typeof it === 'object' && it.dlg === d.id)) { hist.stack.splice(j, 1); n++; }
       }
+      // ✕ on a page opened from ☰ closes both: the entry kept for ☰ goes too (Back alone returns to ☰)
+      if (fromMenu && !hist.stack.length) n++;
       popEntries(n);
     });
   });
@@ -899,22 +906,36 @@
     const book = bookMap.get(b);
     if (!book || !book.chapters.has(c)) return go(b, c, opts);   // says it's unavailable; the list stays open
     opts = Object.assign({}, opts, { push: true });
-    // d's entry is on top, or a step taken inside d (a person's page, one parallel): that one is kept,
-    // with the entries of d and its steps below it, so Back comes to the same page and then one step back
+    if (!keepList(d)) d.close();
+    return go(b, c, opts);
+  }
+  // list dialog d (on top) gives way to something else (a place in the reader, the search): it
+  // closes, but its entry stays, marked with what it showed, so Back opens it again as it was.
+  // d's entry is on top, or a step taken inside d (a person's page, one parallel): that one is kept,
+  // with the entries of d and its steps below it, so Back comes to the same page and then one step back.
+  // false: d can't be kept (not a list, or history is busy); the caller closes it.
+  function keepList(d) {
     const at = hist.stack.lastIndexOf(d.id);
     const steps = at < 0 ? -1 : hist.stack.length - 1 - at;
-    if (steps < 0 || hist.stack.slice(at + 1).some((it) => typeof it !== 'object' || it.dlg !== d.id) || hist.pendingBack || !LISTS[d.id]) { d.close(); return go(b, c, opts); }
+    if (steps < 0 || hist.stack.slice(at + 1).some((it) => typeof it !== 'object' || it.dlg !== d.id) || hist.pendingBack || !LISTS[d.id]) return false;
     // (dlg: the entry can still be the one of a dialog that closed just before d opened)
-    history.replaceState(Object.assign({}, history.state, { dlg: d.id, list: LISTS[d.id].save(), steps }), '');
+    history.replaceState(Object.assign({}, history.state, { dlg: d.id, list: LISTS[d.id].save(), steps, fromMenu: d.dataset.fromMenu ? 1 : 0 }), '');
     hist.stack.splice(at);
     d.dataset.popClose = '1';
     d.close();
-    return go(b, c, opts);
+    return true;
+  }
+  // list dialog d opens something else on top of the history (the search for a name): Back returns to d
+  function leaveList(d, open) {
+    if (!keepList(d)) { d.close(); setTimeout(open, 50); return; }
+    open();
   }
   // Back / Forward arrived at an entry with nothing of ours open on top of it
   function restoreEntry() {
     const s = history.state || {};
     if (s.root) { atRoot(); return; }
+    // the entry of ☰, kept while a page opened from it was open: ☰ again
+    if (s.menuBack && !$('#dlgMenu').open) { showMenu(); $('#dlgMenu').showModal(); hist.stack.push('dlgMenu'); return; }
     const L = s.dlg && s.list && LISTS[s.dlg];
     const d = L && document.getElementById(s.dlg);
     if (s.y == null && !d) return;   // an entry without a saved position: the hashchange handler opens it
@@ -923,6 +944,7 @@
     else window.scrollTo(0, s.y || 0);
     if (d && !d.open && (!L.ok || L.ok())) {
       d.showModal();
+      if (s.fromMenu) d.dataset.fromMenu = '1';
       hist.stack.push(d.id);
       // the steps that were open inside it: Back goes through them again (L.back: one step back)
       for (let k = 0; k < (s.steps || 0); k++) hist.stack.push({ dlg: d.id, undo: () => (L.back ? L.back(s.list) : L.restore(s.list)) });
@@ -950,6 +972,8 @@
   $$('dialog').forEach((d) => {
     d.addEventListener('click', (e) => {
       if (e.target.closest('[data-close]')) { requestClose(d); return; }
+      // ← in a page's header: the same as the phone's Back (one step back, ☰, or close)
+      if (e.target.closest('[data-back]')) { if (!hist.pendingBack && hist.stack.includes(d.id)) history.back(); else d.close(); return; }
       if (e.target !== d) return;
       const r = d.getBoundingClientRect();
       const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
@@ -2195,8 +2219,23 @@ p{margin:0 0 .9em}
   // ---------- menu ----------
   // every item of the ഉള്ളടക്കം and ഡാറ്റ sections (same keys as data-perm in index.html)
   const MENU_PERM = { aiList: 'ai', upload: 'upload', scan: 'upload', sources: 'upload', edit: 'edit', exportHtml: 'export', admin: 'users', exportData: 'export', backup: 'export', restore: 'restore', reset: 'reset' };
+  // ☰ → പ്രാർത്ഥനയും പഠനവും: these pages open over ☰'s history entry, so Back returns to ☰
+  // (and Back once more to the reader); their ✕ closes both
+  const MENU_BACK = new Set(['listen', 'prayers', 'stations', 'memory', 'parallels', 'names']);
   async function menuAction(a) {
     const m = $('#dlgMenu');
+    if (m.open && MENU_BACK.has(a) && hooks.menu[a] && hist.stack[hist.stack.length - 1] === 'dlgMenu' && !hist.pendingBack) {
+      history.replaceState(Object.assign({}, history.state, { menuBack: 1 }), '');
+      hist.stack.pop();
+      m.dataset.popClose = '1';
+      m.close();
+      Usage.track('menu', { a });
+      hooks.menu[a]();
+      const top = hist.stack[hist.stack.length - 1];
+      const d = top && document.getElementById(top);
+      if (d && d.open) d.dataset.fromMenu = '1';
+      return;
+    }
     if (m.open) m.close();
     if (MENU_PERM[a] && !can(MENU_PERM[a])) { needPermission(MENU_PERM[a]); return; }
     Usage.track('menu', { a });
@@ -2245,11 +2284,13 @@ p{margin:0 0 .9em}
   $('#dlgMenu').addEventListener('click', (e) => { const b = e.target.closest('[data-menu]'); if (b) menuAction(b.dataset.menu); });
 
   // ---------- top-level controls ----------
-  $('#btnMenu').addEventListener('click', () => {
+  // ☰ is about to show (the button, or Back from a page opened from it)
+  function showMenu() {
     updateCounts();
     $('#menuNormal').hidden = !aiOk();   // സാധാരണ വായന: only while the AI view is open
-    openDialog($('#dlgMenu'));
-  });
+    runHooks('menuShow');
+  }
+  $('#btnMenu').addEventListener('click', () => { showMenu(); openDialog($('#dlgMenu')); });
   $('#btnRef').addEventListener('click', () => openPicker('books'));
   $('#btnSearch').addEventListener('click', openSearch);
   $('#btnReadings').addEventListener('click', () => { Usage.track('menu', { a: 'readings' }); openReadings(); });
@@ -2798,7 +2839,7 @@ p{margin:0 0 .9em}
   window.AppAPI = {
     $, $$, esc, debounce, LS, P, CAT, catById, hooks, cur, selection, user, settings, reader, LISTS, LECT, Usage, Cloud, cloudMode,
     get books() { return books; }, get bookMap() { return bookMap; },
-    toast, confirmBox, openDialog, pushStep, openFromList, go, goRef, bookName, refText, findBook, openShareText, vkey, splitKey, saveUser, saveSettings,
+    toast, confirmBox, openDialog, pushStep, openFromList, leaveList, go, goRef, bookName, refText, findBook, openShareText, vkey, splitKey, saveUser, saveSettings,
     selectedParts, clearSelection, copyText, can, needPermission, openLogin, rerenderKeep, cloudError, scrollToVerse, openNote,
     lectSegments, lectText, lectWord, lectTodayIndex, isoDay, dayOf, dayText, WEEKDAY, MONTH, renderReadings, neighbours,
     get lectDay() { return LECT[lect.i]; },   // the day the readings window shows

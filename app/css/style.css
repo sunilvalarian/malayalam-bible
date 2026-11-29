@@ -1023,3 +1023,5 @@ body.playing main { padding-bottom: 90px; }
   border: 1px solid var(--line); background: var(--surface); width: 100%; box-sizing: border-box;
 }
 .cf textarea { font-family: var(--reader-font); line-height: 1.6; resize: vertical; }
+/* ← in the headers of the prayer and study pages (the same as the phone's Back) */
+.sheet-head .back-btn { margin-left: -8px; flex: none; }
