@@ -417,7 +417,11 @@
   // position is kept in the entry being left; the hashchange handler restores it.
   function setHash(h, push) {
     ensureGuard();   // on the installed app's first entry: never change it
-    if (push) { history.pushState({ d: ++hist.depth }, '', h); return; }   // also to the same address: Back must find the entry left
+    if (push) {   // also to the same address: Back must find the entry left
+      if (takeFreeEntry()) history.replaceState({ d: hist.depth }, '', h);
+      else history.pushState({ d: ++hist.depth }, '', h);
+      return;
+    }
     if (location.hash === h) return;
     history.replaceState({ d: hist.depth }, '', h);   // a new place: its position is saved once it scrolls
   }
@@ -430,10 +434,12 @@
       return false;
     }
     if (selection.size) clearSelection();   // its history entry goes first
+    // a jump (push) takes over an entry just given up; anything else waits until it is gone
+    if (hist.free && !(opts && opts.push)) flushFreeEntry();
     // called from inside a dialog that is closing: navigate once its history entry is gone
     if (historyBusy()) { hist.queue.push(() => go(b, c, opts)); return true; }
     const changed = cur.book !== b || cur.chapter !== c;
-    if (opts && opts.push && cur.book) history.replaceState(Object.assign({}, history.state, { y: window.scrollY }), '');
+    if (opts && opts.push && cur.book && !hist.free) history.replaceState(Object.assign({}, history.state, { y: window.scrollY }), '');
     const dir = cur.book ? Math.sign(refOrder(b, c) - refOrder(cur.book, cur.chapter)) : 0;
     cur.book = b; cur.chapter = c;
     if (changed || !opts || !opts.verse) render(Object.assign({ dir: changed ? dir : 0 }, opts));
@@ -464,7 +470,11 @@
     $('#actionbar').classList.remove('more-open');
     document.body.classList.remove('selecting');
     const i = hist.stack.lastIndexOf('sel');
-    if (i >= 0) { hist.stack.splice(i, 1); if (keepEntry !== true) popEntries(1); }
+    if (i >= 0) {
+      hist.stack.splice(i, 1);
+      // on top: a dialog opened right now (share, സമാന്തരം, പേരുകൾ, …) takes the entry over (freeEntry)
+      if (keepEntry !== true) { if (i === hist.stack.length && !hist.pendingBack) freeEntry(); else popEntries(1); }
+    }
   }
   // selected verses own a history entry: Back clears the selection
   function selectionEntry() {
@@ -792,7 +802,7 @@
   // wait in hist.queue until that has happened, so the URL stays right.
   // hist.stack: a dialog id | 'sel' | { dlg, undo } (a step inside dialog dlg).
   // hist.depth: the position of the current entry (state.d), to tell Back from Forward.
-  const hist = { stack: [], pendingBack: 0, queue: [], depth: 0 };
+  const hist = { stack: [], pendingBack: 0, queue: [], depth: 0, free: false };
   const historyBusy = () => hist.stack.length > 0 || hist.pendingBack > 0;
   function popEntries(n) {
     if (!n) return;
@@ -803,8 +813,22 @@
   function pushEntry(item, state) {
     ensureGuard();
     hist.stack.push(item);
-    history.pushState(Object.assign({ y: Math.round(window.scrollY), d: ++hist.depth }, state), '', location.href);
+    const reuse = takeFreeEntry();
+    const s = Object.assign({ y: Math.round(window.scrollY), d: reuse ? hist.depth : ++hist.depth }, state);
+    if (reuse) history.replaceState(s, '', location.href); else history.pushState(s, '', location.href);
   }
+  // The top entry was given up (the verse selection cleared, ☰ closed for one of its items). What
+  // opens next in the same moment (a dialog, a jump) takes it over instead of Back + a new entry;
+  // if nothing does, it is removed. Chrome on Android skips, on Back, an entry that was left by a
+  // new one pushed right after a Back without a tap in between, so Back + push made one Back jump
+  // two levels on phones.
+  function freeEntry() {
+    if (hist.free) return;
+    hist.free = true;
+    setTimeout(flushFreeEntry, 0);
+  }
+  function takeFreeEntry() { if (!hist.free) return false; hist.free = false; return true; }
+  function flushFreeEntry() { if (takeFreeEntry()) popEntries(1); }
   // what Back / Forward took off the screen: close it without touching history again
   function dropQuietly(top) {
     if (top === 'sel') { clearSelection(); return; }
@@ -2236,7 +2260,13 @@ p{margin:0 0 .9em}
       if (d && d.open) d.dataset.fromMenu = '1';
       return;
     }
-    if (m.open) m.close();
+    // any other item: ☰ goes, and what the item opens takes over its entry (freeEntry)
+    if (m.open && hist.stack[hist.stack.length - 1] === 'dlgMenu' && !hist.pendingBack) {
+      hist.stack.pop();
+      m.dataset.popClose = '1';
+      m.close();
+      freeEntry();
+    } else if (m.open) m.close();
     if (MENU_PERM[a] && !can(MENU_PERM[a])) { needPermission(MENU_PERM[a]); return; }
     Usage.track('menu', { a });
     if (a === 'login') { openLogin('signin'); return; }
@@ -2489,6 +2519,7 @@ p{margin:0 0 .9em}
   function openAdminPortal() {
     const go = () => { location.href = 'admin.html' + (Cloud.emulator ? '?emulator' : ''); };
     // opened from the drawer: its history entry is removed with history.back(), which would cancel a navigation started now
+    flushFreeEntry();   // ☰'s entry, given up just now: remove it first
     if (historyBusy()) hist.queue.push(go); else go();
   }
 
