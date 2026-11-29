@@ -392,7 +392,7 @@
   if (LS.get('reminder', false)) setTimeout(() => writeVotd().catch(() => {}), 3000);
 
   // ======================= listen: the chapter read aloud =======================
-  const tts = { on: false, playing: false, b: null, c: null, vs: [], i: 0, token: 0, rate: LS.get('ttsRate', 1), wake: null, nav: false };
+  const tts = { on: false, playing: false, b: null, c: null, vs: [], i: 0, token: 0, rate: LS.get('ttsRate', 1), wake: null, nav: false, queue: [] };
   const RATES = [0.75, 1, 1.25, 1.5];
   const synth = window.speechSynthesis;
   const mlVoice = () => (synth ? synth.getVoices().find((v) => /^ml/i.test(v.lang)) : null);
@@ -411,34 +411,77 @@
       LS.set('ttsHint', true);
       toast('മലയാളം ശബ്ദം കേൾക്കുന്നില്ലെങ്കിൽ: ഫോണിന്റെ Settings → Text-to-speech → Google → Malayalam ഡൗൺലോഡ് ചെയ്യുക', 8000);
     }
-    if (navigator.wakeLock && !tts.wake) navigator.wakeLock.request('screen').then((l) => { tts.wake = l; }).catch(() => {});
+    keepAwake();
+    if (!LS.get('ttsLockHint', false)) {
+      LS.set('ttsLockHint', true);
+      toast('കേൾക്കുമ്പോൾ സ്ക്രീൻ ഓഫാകില്ല. ഫോൺ ലോക്ക് ചെയ്താൽ വായന നിൽക്കും; തുറക്കുമ്പോൾ അവിടെനിന്ന് തുടരും.', 7000);
+    }
     A.Usage.track('listen', { b: tts.b, c: tts.c, v: tts.vs[tts.i] });
     speak();
   }
+  // keep the screen on while listening; the browser drops the lock whenever the page is hidden
+  function keepAwake() {
+    if (!navigator.wakeLock || tts.wake || !tts.on || document.visibilityState !== 'visible') return;
+    tts.wake = 'pending';
+    navigator.wakeLock.request('screen').then((l) => {
+      if (!tts.on) { l.release().catch(() => {}); tts.wake = null; return; }
+      tts.wake = l;
+      l.addEventListener('release', () => { if (tts.wake === l) tts.wake = null; });
+    }).catch(() => { tts.wake = null; });
+  }
+  // a verse in pieces of at most ~160 letters: long utterances get cut off on some phones and in desktop Chrome
+  function pieces(text) {
+    const out = [];
+    for (const s of text.match(/[^.!?।;:]+[.!?।;:]*["'”’)]*\s*|[.!?।;:]+\s*/g) || [text]) {
+      if (s.length <= 180) { out.push(s); continue; }
+      let part = '';
+      for (const w of s.match(/\S+\s*/g) || [s]) {
+        if (part && (part + w).length > 160) { out.push(part); part = ''; }
+        part += w;
+      }
+      if (part) out.push(part);
+    }
+    // join short pieces so the voice does not stop after every word
+    const joined = [];
+    for (const p of out) {
+      if (joined.length && (joined[joined.length - 1] + p).length <= 160) joined[joined.length - 1] += p;
+      else joined.push(p);
+    }
+    return joined.filter((p) => p.trim());
+  }
+  // the rest of the chapter goes into the speech queue at once, so reading goes on even when the page's
+  // scripts are slowed down (screen dimmed, other app on top); each verse marks itself when it starts
   function speak() {
     const items = chapterItems(tts.b, tts.c);
-    const v = tts.vs[tts.i];
-    const text = items && P.verseMap(items).get(v);
+    const map = items && P.verseMap(items);
     const token = ++tts.token;
     synth.cancel();
-    if (!text) { stopTts(); return; }
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'ml-IN';
-    const voice = mlVoice();
-    if (voice) u.voice = voice;
-    u.rate = tts.rate;
-    u.onend = () => { if (token === tts.token && tts.playing) nextVerse(); };
-    u.onerror = (e) => {
-      if (token !== tts.token || e.error === 'interrupted' || e.error === 'canceled') return;
-      stopTts();
-      toast('ശബ്ദവായന പരാജയപ്പെട്ടു' + (e.error ? ` (${e.error})` : '') + ' — മലയാളം ശബ്ദം ഇൻസ്റ്റാൾ ചെയ്തിട്ടുണ്ടോ എന്ന് നോക്കുക', 6000);
-    };
+    tts.queue = [];
+    if (!map || !map.get(tts.vs[tts.i])) { stopTts(); return; }
     tts.playing = true;
-    synth.speak(u);
     showSpeaking();
+    const voice = mlVoice();
+    for (let i = tts.i; i < tts.vs.length; i++) {
+      const parts = pieces(map.get(tts.vs[i]) || '');
+      parts.forEach((text, k) => {
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'ml-IN';
+        if (voice) u.voice = voice;
+        u.rate = tts.rate;
+        if (k === 0) u.onstart = () => { if (token === tts.token && tts.i !== i) { tts.i = i; showSpeaking(); } };
+        if (i === tts.vs.length - 1 && k === parts.length - 1) u.onend = () => { if (token === tts.token && tts.playing) chapterEnd(); };
+        u.onerror = (e) => {
+          if (token !== tts.token || e.error === 'interrupted' || e.error === 'canceled') return;
+          stopTts();
+          toast('ശബ്ദവായന പരാജയപ്പെട്ടു' + (e.error ? ` (${e.error})` : '') + ' — മലയാളം ശബ്ദം ഇൻസ്റ്റാൾ ചെയ്തിട്ടുണ്ടോ എന്ന് നോക്കുക', 6000);
+        };
+        tts.queue.push(u); // held here: Chrome forgets the events of utterances nothing refers to
+      });
+    }
+    // speaking straight after cancel() is dropped by some browsers
+    setTimeout(() => { if (token === tts.token) tts.queue.forEach((u) => synth.speak(u)); }, 60);
   }
-  function nextVerse() {
-    if (tts.i < tts.vs.length - 1) { tts.i++; speak(); return; }
+  function chapterEnd() {
     // the end of the chapter: on to the next one
     chapterFinished(tts.b, tts.c);
     const nb = A.neighbours().next;
@@ -472,7 +515,9 @@
     $$('.v.speaking', A.reader).forEach((e) => e.classList.remove('speaking'));
     $('#player').hidden = true;
     document.body.classList.remove('playing');
-    if (tts.wake) { tts.wake.release().catch(() => {}); tts.wake = null; }
+    tts.queue = [];
+    if (tts.wake && tts.wake !== 'pending') tts.wake.release().catch(() => {});
+    tts.wake = null;
   }
   $('#player').addEventListener('click', (e) => {
     const b = e.target.closest('button');
@@ -486,7 +531,17 @@
       if (tts.playing) speak(); else showSpeaking();
     } else if (b.id === 'playerStop') stopTts();
   });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && tts.wake === null && tts.on && navigator.wakeLock) navigator.wakeLock.request('screen').then((l) => { tts.wake = l; }).catch(() => {}); });
+  // back after the screen was locked or another app was on top: the phone has usually stopped the
+  // speech by then, so go on from the verse that was being read
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !tts.on) return;
+    keepAwake();
+    if (!tts.playing) return;
+    if (synth.paused) synth.resume();
+    setTimeout(() => {
+      if (tts.on && tts.playing && document.visibilityState === 'visible' && !synth.speaking && !synth.pending) speak();
+    }, 400);
+  });
   // the chapter is drawn again: keep the verse marked, or stop if the reader went elsewhere
   A.hooks.render.push(() => {
     if (tts.on && !tts.nav && (cur.book !== tts.b || cur.chapter !== tts.c)) stopTts();
