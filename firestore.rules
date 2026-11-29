@@ -187,6 +187,20 @@ service cloud.firestore {
       allow delete: if isAdmin() || (isEditor() && resource.data.hasBase == true);
     }
 
+    // ---- edits to the prayers, gospel parallels and people & places (id = prayers | parallels | names) ----
+    // items = { key: the edited entry }, laid over the text bundled in app/js/prayers.js, parallels.js
+    // and names.js (js/features.js). Whoever may edit chapters may edit these.
+    match /content/{id} {
+      allow read: if true;
+      allow create, update: if id in ['prayers', 'parallels', 'names']
+        && request.resource.data.keys().hasOnly(['items', 'updatedBy', 'updatedAt'])
+        && request.resource.data.items is map && request.resource.data.items.size() <= 2000
+        && request.resource.data.updatedBy == myEmail()
+        && request.resource.data.updatedAt == request.time
+        && (isEditor() || (active() && opened('openEdit')));
+      allow delete: if isAdmin();
+    }
+
     // ---- user profiles + roles ----
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());

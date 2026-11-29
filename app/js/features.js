@@ -33,18 +33,29 @@
     const [b, c, v, ve] = data.split('/');
     A.openFromList(dlg, b, +c, v ? { verse: +v, verseEnd: ve ? +ve : null } : undefined);
   }
-  // a list dialog whose items open a place: Back from there shows it again (js/app.js, LISTS)
+  // a list dialog whose items open a place: Back from there shows it again (js/app.js, LISTS).
+  // render(view) draws a view by its name (d.dataset.view); a page opened inside it (a person,
+  // one parallel) is a step, see stepTo: Back returns to the view it came from, also after the
+  // reader was opened from that page and Back brought it back.
+  const views = {};
   function listDialog(id, render) {
     const d = $('#' + id);
+    views[id] = render;
     A.LISTS[id] = {
-      save: () => ({ top: $('.sheet-body', d).scrollTop, view: d.dataset.view || '' }),
+      save: () => ({ top: $('.sheet-body', d).scrollTop, view: d.dataset.view || '', back: d.dataset.back || '' }),
       restore(s) { render(s.view); $('.sheet-body', d).scrollTop = s.top; },
+      back(s) { d.dataset.back = ''; render(s.back); },
     };
     d.addEventListener('click', (e) => {
       const g = e.target.closest('[data-open]');
       if (g) openGo(d, g.dataset.open);
     });
     return d;
+  }
+  // the page now shown in d was opened from view back: Back (and the step's history entry) returns there
+  function stepTo(d, back) {
+    d.dataset.back = back;
+    A.pushStep(d, () => { d.dataset.back = ''; views[d.id](back); });
   }
 
   // ======================= streak: the days something was read =======================
@@ -672,7 +683,7 @@
     toast('മനഃപാഠ പട്ടികയിൽ ചേർത്തു — ☰ → മനഃപാഠം', 3500);
   }
   const LEVELS = ['മുഴുവൻ കാണുക', 'കുറച്ച് മറയ്ക്കുക', 'പകുതി മറയ്ക്കുക', 'ആദ്യാക്ഷരം മാത്രം', 'എല്ലാം മറയ്ക്കുക'];
-  const dlgMem = listDialog('dlgMemory', () => renderMemList());
+  const dlgMem = listDialog('dlgMemory', (view) => (view && view.startsWith('p:') ? renderPractice(view.slice(2)) : renderMemList()));
   const mem = { key: null, seed: 1 };
   function openMemory() { A.openDialog(dlgMem); renderMemList(); }
   const memText = (k) => { const r = A.splitKey(k), m = user.mem[k]; const it = chapterItems(r.b, r.c); const vm = it ? P.verseMap(it) : new Map(); return m.vs.map((v) => vm.get(v) || '').join(' ').trim(); };
@@ -699,7 +710,7 @@
     const m = user.mem[k];
     if (!m) { renderMemList(); return; }
     mem.key = k;
-    dlgMem.dataset.view = 'practice';
+    dlgMem.dataset.view = 'p:' + k;
     const r = A.splitKey(k);
     const lvl = m.lvl || 0;
     const words = memText(k).split(/\s+/).filter(Boolean);
@@ -728,7 +739,7 @@
   dlgMem.addEventListener('click', (e) => {
     const t = e.target;
     let el;
-    if ((el = t.closest('[data-mem]'))) { renderPractice(el.dataset.mem); A.pushStep(dlgMem, () => renderMemList()); return; }
+    if ((el = t.closest('[data-mem]'))) { renderPractice(el.dataset.mem); stepTo(dlgMem, ''); return; }
     if ((el = t.closest('[data-mem-del]'))) { delete user.mem[el.dataset.memDel]; A.saveUser(); renderMemList(); return; }
     if ((el = t.closest('.mw.hid'))) { el.textContent = el.dataset.w; el.classList.add('shown'); return; }
     if ((el = t.closest('[data-mem-lvl]'))) { setMemLevel(mem.key, +el.dataset.memLvl); renderPractice(mem.key); return; }
@@ -744,7 +755,7 @@
   });
 
   // ======================= rosary + Way of the Cross =======================
-  const PR = window.PRAYERS;
+  let PR = window.PRAYERS;   // with the online edits (applyContent, below)
   const dlgPr = listDialog('dlgPrayers', (view) => renderPrayers(view || 'rosary'));
   const pr = { tab: 'rosary', set: null, beads: {} };
   function openPrayers(tab) { A.openDialog(dlgPr); pr.set = null; pr.beads = {}; renderPrayers(tab || 'rosary'); }
@@ -760,16 +771,16 @@
       const set = PR.rosary.sets.find((s) => s.id === setId);
       body.innerHTML = `<div class="pr-sets">${PR.rosary.sets.map((s) => `<button class="chip${s.id === setId ? ' on' : ''}" data-pr-set="${s.id}">${esc(s.name)}${s.id === todaySet ? ' · ഇന്ന്' : ''}</button>`).join('')}</div>
         <p class="hint">${esc(set.when)} · ഓരോ രഹസ്യത്തിനും: വചനം വായിക്കുക, ഒരു സ്വർഗ്ഗസ്ഥനായ പിതാവേ, പത്ത് നന്മ നിറഞ്ഞ മറിയമേ, ഒരു ത്രിത്വസ്തുതി. മണികളിൽ തൊട്ട് എണ്ണാം.</p>
-        <details class="pr-prayers"><summary>പ്രാർത്ഥനകൾ</summary>${PR.rosary.prayers.map(([t, x]) => `<h4>${esc(t)}</h4><p>${esc(x)}</p>`).join('')}<p class="hint">വാക്കുകൾ ഇടവകയനുസരിച്ച് അല്പം വ്യത്യാസപ്പെട്ടേക്കാം.</p></details>
-        ${set.items.map(([title, ref], i) => mysteryCard(`${i + 1}-ാം രഹസ്യം`, title, ref, `${setId}${i}`)).join('')}`;
+        <details class="pr-prayers"><summary>പ്രാർത്ഥനകൾ</summary>${PR.rosary.prayers.map(([t, x], i) => `<h4>${esc(t)}${editBtn(`pr-${i}`)}</h4><p>${esc(x)}</p>`).join('')}<p class="hint">വാക്കുകൾ ഇടവകയനുസരിച്ച് അല്പം വ്യത്യാസപ്പെട്ടേക്കാം.</p></details>
+        ${set.items.map(([title, ref], i) => mysteryCard(`${i + 1}-ാം രഹസ്യം`, title, ref, `${setId}${i}`, `set-${setId}-${i}`)).join('')}`;
     } else {
       body.innerHTML = `<p class="hint">വിശുദ്ധഗ്രന്ഥത്തിൽ നിന്നുള്ള കുരിശിന്റെ വഴി (വി. ജോൺ പോൾ രണ്ടാമൻ, 1991). ഓരോ സ്ഥലത്തിലും:</p>
-        <blockquote class="quote">${esc(PR.stations.response)}</blockquote>
-        ${PR.stations.items.map(([title, ref], i) => mysteryCard(`${i + 1}-ാം സ്ഥലം`, title, ref, null)).join('')}`;
+        <blockquote class="quote">${esc(PR.stations.response)}${editBtn('resp')}</blockquote>
+        ${PR.stations.items.map(([title, ref], i) => mysteryCard(`${i + 1}-ാം സ്ഥലം`, title, ref, null, `st-${i}`)).join('')}`;
     }
     body.scrollTop = 0;
   }
-  function mysteryCard(num, title, ref, beadKey) {
+  function mysteryCard(num, title, ref, beadKey, editKey) {
     const r = parseRef(ref);
     const n = beadKey ? pr.beads[beadKey] || 0 : 0;
     return `<section class="pr-card${beadKey && n >= 10 ? ' done' : ''}">
@@ -777,7 +788,7 @@
       <div class="pr-ref">${esc(refLabel(r))}</div>
       <div class="lect-text">${passageHtml(r)}</div>
       ${beadKey ? `<div class="beads" data-beads="${beadKey}" role="button" aria-label="നന്മ നിറഞ്ഞ മറിയമേ എണ്ണുക">${Array.from({ length: 10 }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}<span>${n} / 10</span></div>` : ''}
-      <div class="lect-actions"><button class="btn sm" data-open="${goData(r)}"><svg><use href="#i-book"/></svg>ബൈബിളിൽ തുറക്കുക</button></div>
+      <div class="lect-actions"><button class="btn sm" data-open="${goData(r)}"><svg><use href="#i-book"/></svg>ബൈബിളിൽ തുറക്കുക</button>${editBtn(editKey, true)}</div>
     </section>`;
   }
   dlgPr.addEventListener('click', (e) => {
@@ -892,6 +903,7 @@
     const rows = PARALLELS.map((p, i) => [p, i]).filter(([p]) => !f || p.t.includes(f));
     $('#parBody').innerHTML = `<input type="search" class="list-filter" id="parFilter" placeholder="തിരയുക (ഉദാ: അപ്പം)" value="${esc(f)}">
       <p class="hint">ഒരേ സംഭവം / പ്രബോധനം ഒന്നിലധികം സുവിശേഷങ്ങളിൽ — ${PARALLELS.length} ഭാഗങ്ങൾ. തൊട്ടാൽ അടുത്തടുത്ത് വായിക്കാം.</p>` +
+      (A.can('edit') ? '<button class="btn sm add-item" data-edit-new="parallels"><svg><use href="#i-edit"/></svg>പുതിയത് ചേർക്കുക</button>' : '') +
       rows.map(([p, i]) => `<button class="result" data-par="${i}"><div class="r-ref">${esc(p.t)}</div><div class="par-refs">${GOSPELS.filter((g) => p[g]).map((g) => `<span>${esc(shortName(g))} ${esc(p[g])}</span>`).join('')}</div></button>`).join('');
   }
   function renderParallel(list) {
@@ -902,6 +914,7 @@
     $('#parTitle').textContent = p.t;
     const gs = GOSPELS.filter((g) => p[g]);
     $('#parBody').innerHTML = (list.length > 1 ? `<div class="pr-sets">${list.map((j) => `<button class="chip${j === i ? ' on' : ''}" data-par-pick="${list.join(',')}|${j}">${esc(PARALLELS[j].t)}</button>`).join('')}</div>` : '') +
+      (A.can('edit') ? `<div class="edit-row">${editBtn('par:' + i, true)}</div>` : '') +
       `<div class="par-cols" style="--n:${gs.length}">${gs.map((g) => { const r = parseRef(`${g} ${p[g]}`); return `<section class="par-col">
         <h4>${esc(A.bookName(g))} <small>${esc(p[g])}</small></h4>
         <div class="lect-text">${passageHtml(r)}</div>
@@ -910,7 +923,7 @@
   }
   dlgPar.addEventListener('click', (e) => {
     let el;
-    if ((el = e.target.closest('[data-par]'))) { renderParallel([+el.dataset.par]); A.pushStep(dlgPar, () => renderParList()); return; }
+    if ((el = e.target.closest('[data-par]'))) { renderParallel([+el.dataset.par]); stepTo(dlgPar, 'list'); return; }
     if ((el = e.target.closest('[data-par-pick]'))) {
       const [all, j] = el.dataset.parPick.split('|');
       const list = all.split(',').map(Number);
@@ -934,7 +947,11 @@
     // n, other spellings (a) and the stems before case endings (s: ദാവീദ for ദാവീദിന്റെ), see js/names.js
     return NAMES.map((n, i) => [n, i]).filter(([n]) => [n.n, ...(n.a || []), ...(n.s || [])].some((x) => text.includes(x))).map(([, i]) => i);
   }
-  const dlgNames = listDialog('dlgNames', (view) => (view && /^\d/.test(view) ? renderName(+view.split(',')[0], view.split(',').slice(1).map(Number)) : renderNameList(view || 'all')));
+  const dlgNames = listDialog('dlgNames', (view) => {
+    if (view && view.startsWith('c:')) renderNameChoice(view.slice(2).split(',').map(Number));
+    else if (view && /^\d/.test(view)) renderName(+view.split(',')[0], view.split(',').slice(1).filter(Boolean).map(Number));
+    else renderNameList(view || 'all');
+  });
   function openNames(list) {
     A.openDialog(dlgNames);
     if (list && list.length === 1) renderName(list[0], []);
@@ -942,7 +959,7 @@
     else renderNameList('all');
   }
   function renderNameChoice(list) {
-    dlgNames.dataset.view = 'all';
+    dlgNames.dataset.view = 'c:' + list.join(',');
     $('#namesTitle').textContent = 'ഈ വാക്യങ്ങളിലെ പേരുകൾ';
     $('#namesBody').innerHTML = list.map((i) => nameRow(i, list)).join('');
   }
@@ -954,7 +971,9 @@
     const rows = NAMES.map((n, i) => [n, i]).filter(([n]) => (kind === 'all' || n.k === kind) && (!f || n.n.includes(f) || (n.a || []).some((a) => a.includes(f))))
       .sort((a, b) => a[0].n.localeCompare(b[0].n, 'ml'));
     $('#namesBody').innerHTML = `<div class="seg name-kinds">${[['all', 'എല്ലാം'], ['p', 'വ്യക്തികൾ'], ['l', 'സ്ഥലങ്ങൾ']].map(([k, l]) => `<button data-kind="${k}" class="${k === kind ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <input type="search" class="list-filter" id="nameFilter" placeholder="പേര് തിരയുക" value="${esc(f)}">` + rows.map(([, i]) => nameRow(i)).join('');
+      <input type="search" class="list-filter" id="nameFilter" placeholder="പേര് തിരയുക" value="${esc(f)}">` +
+      (A.can('edit') ? '<button class="btn sm add-item" data-edit-new="names"><svg><use href="#i-edit"/></svg>പുതിയ പേര് ചേർക്കുക</button>' : '') +
+      rows.map(([, i]) => nameRow(i)).join('');
   }
   function renderName(i, from) {
     const n = NAMES[i];
@@ -964,7 +983,7 @@
     $('#namesBody').innerHTML = `<div class="name-card"><span class="kind k-${n.k}">${n.k === 'p' ? 'വ്യക്തി' : 'സ്ഥലം'}</span>
         <h3>${esc(n.n)}</h3>${(n.a || []).length ? `<div class="hint">മറ്റു പേരുകൾ: ${esc(n.a.join(', '))}</div>` : ''}
         <p>${esc(n.d)}</p>
-        <button class="btn sm" data-name-search="${esc(n.n)}"><svg><use href="#i-search"/></svg>ഈ പേര് ബൈബിളിൽ തിരയുക</button></div>
+        <div class="lect-actions"><button class="btn sm" data-name-search="${esc(n.n)}"><svg><use href="#i-search"/></svg>ഈ പേര് ബൈബിളിൽ തിരയുക</button>${editBtn('name:' + i, true)}</div></div>
       <h3 class="sec-label">പ്രധാന ഭാഗങ്ങൾ</h3>` +
       (n.r || []).map((s) => { const r = parseRef(s); if (!r) return ''; const it = chapterItems(r.b, r.c); const vm = it ? P.verseMap(it) : new Map(); const t = []; for (let v = r.v; v <= (r.c2 === r.c ? r.v2 : r.v); v++) if (vm.has(v)) t.push(vm.get(v)); return `<button class="result" data-open="${goData(r)}"><div class="r-ref">${esc(refLabel(r))}</div><div class="r-text">${esc(t.join(' ').slice(0, 300))}${t.join(' ').length > 300 ? '…' : ''}</div></button>`; }).join('');
     $('#namesBody').scrollTop = 0;
@@ -973,9 +992,9 @@
     let el;
     if ((el = e.target.closest('[data-kind]'))) { renderNameList(el.dataset.kind); return; }
     if ((el = e.target.closest('[data-name]'))) {
-      const back = dlgNames.dataset.view, from = el.dataset.from ? el.dataset.from.split(',').map(Number) : [];
+      const back = dlgNames.dataset.view || 'all', from = el.dataset.from ? el.dataset.from.split(',').map(Number) : [];
       renderName(+el.dataset.name, from);
-      A.pushStep(dlgNames, () => (from.length ? renderNameChoice(from) : renderNameList(/^\d/.test(back) ? 'all' : back)));
+      stepTo(dlgNames, /^\d/.test(back) ? 'all' : back);
       return;
     }
     if ((el = e.target.closest('[data-name-search]'))) { const q = el.dataset.nameSearch; dlgNames.close(); setTimeout(() => A.openSearchFor(q), 50); }
@@ -1053,6 +1072,194 @@
       try { await Cloud.deleteReport(el.dataset.repDel); reports = reports.filter((x) => x.id !== el.dataset.repDel); renderReports(dlgRep.dataset.view); } catch (err) { A.cloudError(err); }
     }
   });
+
+  // ======================= editing the prayers, parallels and people & places =======================
+  // Whoever may edit chapters (A.can('edit')) gets ✎ on each mystery, prayer, station, parallel and
+  // name. An edit is one item of content/{prayers | parallels | names} in Firestore (Cloud.saveContent;
+  // firestore.rules → content), laid over the text bundled in js/prayers.js, parallels.js and names.js;
+  // without Firebase it stays in this browser. Keys: prayers 'set-<set id>-<n>' { t, ref },
+  // 'pr-<n>' { t, x }, 'st-<n>' { t, ref }, 'resp' { x }; parallels and names: the bundled title /
+  // name { …the entry } or { del: true }, an added one 'new-<time>'.
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const BASE = { prayers: PR ? clone(PR) : null, parallels: clone(PARALLELS), names: clone(NAMES) };
+  const CONTENT_LS = A.cloudMode ? 'contentCloud' : 'content';
+  let content = LS.get(CONTENT_LS, {});
+  function applyContent() {
+    const e = (id) => content[id] || {};
+    if (BASE.prayers) {
+      const p = clone(BASE.prayers), ep = e('prayers');
+      p.rosary.sets.forEach((s) => s.items.forEach((it, i) => { const o = ep[`set-${s.id}-${i}`]; if (o) { it[0] = o.t; it[1] = o.ref; } }));
+      p.rosary.prayers.forEach((it, i) => { const o = ep[`pr-${i}`]; if (o) { it[0] = o.t; it[1] = o.x; } });
+      p.stations.items.forEach((it, i) => { const o = ep[`st-${i}`]; if (o) { it[0] = o.t; it[1] = o.ref; } });
+      if (ep.resp) p.stations.response = ep.resp.x;
+      PR = window.PRAYERS = p;
+    }
+    // parallels / names: bundled entries (edited or removed) in their order, then the added ones
+    const merge = (base, ed, keyOf) => {
+      const out = [];
+      for (const b of base) { const o = ed[keyOf(b)]; if (o && o.del) continue; out.push(Object.assign({}, o || b, { _k: keyOf(b) })); }
+      for (const [k, o] of Object.entries(ed).filter(([k]) => k.startsWith('new-')).sort()) if (!o.del) out.push(Object.assign({}, o, { _k: k }));
+      return out;
+    };
+    PARALLELS.splice(0, PARALLELS.length, ...merge(BASE.parallels, e('parallels'), (p) => p.t));
+    NAMES.splice(0, NAMES.length, ...merge(BASE.names, e('names'), (n) => n.n));
+    parIndex = null;
+  }
+  // draw an open page again after an edit (here or from another device), where it was
+  function redrawOpen() {
+    for (const d of [dlgPr, dlgPar, dlgNames]) {
+      if (!d.open) continue;
+      const body = $('.sheet-body', d), top = body.scrollTop;
+      if (d === dlgPr) renderPrayers(pr.tab); else views[d.id](d.dataset.view);
+      body.scrollTop = top;
+    }
+  }
+  applyContent();
+  A.hooks.content.push((data) => { content = data || {}; LS.set(CONTENT_LS, content); applyContent(); redrawOpen(); });
+
+  function editBtn(key, labelled) {
+    if (!key || !A.can('edit')) return '';
+    return labelled
+      ? `<button class="btn sm ghost" data-edit="${esc(key)}"><svg><use href="#i-edit"/></svg>തിരുത്തുക</button>`
+      : `<button class="icon-btn sm edit-ic" data-edit="${esc(key)}" aria-label="തിരുത്തുക"><svg><use href="#i-edit"/></svg></button>`;
+  }
+  // 'ലൂക്കാ 1:26-38' / 'luk 1:26-38' / 'LUK 8:34-9:1' → 'LUK 1:26-38' (null: not a reference)
+  function readRef(s) {
+    const m = /^(.+?)\s*(\d+)\s*:\s*(\d+)(?:\s*[-–]\s*(?:(\d+)\s*:\s*)?(\d+))?\s*$/.exec((s || '').trim());
+    if (!m) return null;
+    const b = A.findBook(m[1], CAT);
+    if (!b) return null;
+    const ref = `${b} ${+m[2]}:${+m[3]}` + (m[5] ? '-' + (m[4] ? +m[4] + ':' : '') + +m[5] : '');
+    return parseRef(ref) ? ref : null;
+  }
+  const showRef = (ref) => { const i = (ref || '').indexOf(' '); return i > 0 ? `${A.bookName(ref.slice(0, i))} ${ref.slice(i + 1)}` : ref || ''; };
+  // a gospel's passage in a parallel: '14:13-21' or '8:34-9:1' ('' = not in this gospel)
+  const readPassage = (g, s) => { s = (s || '').replace(/\s+/g, '').replace(/–/g, '-'); return !s ? '' : parseRef(`${g} ${s}`) ? s : null; };
+
+  // which entry a ✎ is for, and its form
+  function editSpec(key) {
+    if (key.startsWith('par:') || key === 'new:parallels') {
+      const p = key === 'new:parallels' ? null : PARALLELS[+key.slice(4)];
+      if (key !== 'new:parallels' && !p) return null;
+      return { id: 'parallels', key: p ? p._k : 'new-' + Date.now(), title: p ? 'സമാന്തരം തിരുത്തുക' : 'പുതിയ സമാന്തരം',
+        base: p && !p._k.startsWith('new-'), added: p && p._k.startsWith('new-'),
+        fields: [{ n: 't', l: 'തലക്കെട്ട്', v: p ? p.t : '', req: true },
+          ...GOSPELS.map((g) => ({ n: g, l: `${A.bookName(g)} (ഉദാ: 14:13-21)`, v: p ? p[g] || '' : '', ltr: true }))],
+        make(v) {
+          const o = { t: v.t };
+          for (const g of GOSPELS) { const x = readPassage(g, v[g]); if (x === null) return `${A.bookName(g)}: “${v[g]}” ശരിയായ ഭാഗമല്ല`; if (x) o[g] = x; }
+          return GOSPELS.filter((g) => o[g]).length >= 2 ? o : 'കുറഞ്ഞത് രണ്ട് സുവിശേഷങ്ങളിലെ ഭാഗം വേണം';
+        } };
+    }
+    if (key.startsWith('name:') || key === 'new:names') {
+      const n = key === 'new:names' ? null : NAMES[+key.slice(5)];
+      if (key !== 'new:names' && !n) return null;
+      return { id: 'names', key: n ? n._k : 'new-' + Date.now(), title: n ? 'തിരുത്തുക · ' + n.n : 'പുതിയ പേര്',
+        base: n && !n._k.startsWith('new-'), added: n && n._k.startsWith('new-'),
+        fields: [{ n: 'n', l: 'പേര് (ബൈബിളിലെ എഴുത്തുപോലെ)', v: n ? n.n : '', req: true },
+          { n: 'k', l: 'തരം', v: n ? n.k : 'p', opts: [['p', 'വ്യക്തി'], ['l', 'സ്ഥലം']] },
+          { n: 'a', l: 'മറ്റു പേരുകൾ / എഴുത്തുകൾ (കോമ ഇട്ട്)', v: n ? (n.a || []).join(', ') : '' },
+          { n: 'd', l: 'വിവരണം', v: n ? n.d : '', area: 4, req: true },
+          { n: 'r', l: 'പ്രധാന ഭാഗങ്ങൾ — ഓരോ വരിയിലും ഒന്ന് (ഉദാ: ഉത്പത്തി 12:1-9)', v: n ? (n.r || []).map(showRef).join('\n') : '', area: 4 }],
+        make(v) {
+          const r = [];
+          for (const line of v.r.split('\n').map((x) => x.trim()).filter(Boolean)) { const x = readRef(line); if (!x) return `“${line}” ശരിയായ വാക്യസൂചനയല്ല`; r.push(x); }
+          const o = { n: v.n, k: v.k === 'l' ? 'l' : 'p', d: v.d, r };
+          const a = v.a.split(/[,،]/).map((x) => x.trim()).filter(Boolean);
+          if (a.length) o.a = a;
+          if (n && n.s && v.n === n.n) o.s = n.s;   // the stems for finding inflected forms stay with the same name
+          return o;
+        } };
+    }
+    if (!PR) return null;
+    const b = BASE.prayers;
+    let m;
+    if ((m = /^set-(\w+)-(\d+)$/.exec(key))) {
+      const s = PR.rosary.sets.find((x) => x.id === m[1]), it = s && s.items[+m[2]];
+      if (!it) return null;
+      return refItem(key, `${s.name} · ${+m[2] + 1}`, it);
+    }
+    if ((m = /^st-(\d+)$/.exec(key))) { const it = PR.stations.items[+m[1]]; return it ? refItem(key, `കുരിശിന്റെ വഴി · ${+m[1] + 1}-ാം സ്ഥലം`, it) : null; }
+    if ((m = /^pr-(\d+)$/.exec(key))) {
+      const it = PR.rosary.prayers[+m[1]];
+      if (!it) return null;
+      return { id: 'prayers', key, title: 'പ്രാർത്ഥന തിരുത്തുക', base: true,
+        fields: [{ n: 't', l: 'പേര്', v: it[0], req: true }, { n: 'x', l: 'പ്രാർത്ഥന', v: it[1], area: 8, req: true }],
+        make: (v) => ({ t: v.t, x: v.x }) };
+    }
+    if (key === 'resp') {
+      return { id: 'prayers', key, title: 'ഓരോ സ്ഥലത്തിലും ചൊല്ലുന്നത്', base: true,
+        fields: [{ n: 'x', l: 'പ്രാർത്ഥന', v: PR.stations.response, area: 4, req: true }], make: (v) => ({ x: v.x }) };
+    }
+    return null;
+    function refItem(k, title, it) {
+      return { id: 'prayers', key: k, title, base: !!b,
+        fields: [{ n: 't', l: 'തലക്കെട്ട്', v: it[0], req: true }, { n: 'ref', l: 'ബൈബിൾ ഭാഗം (ഉദാ: ലൂക്കാ 1:26-38)', v: showRef(it[1]), req: true }],
+        make(v) { const ref = readRef(v.ref); return ref ? { t: v.t, ref } : `“${v.ref}” ശരിയായ വാക്യസൂചനയല്ല`; } };
+    }
+  }
+
+  // the form (#dlgContent): സേവ് / യഥാർത്ഥം (back to the bundled text) / നീക്കുക (remove the entry)
+  const dlgCt = $('#dlgContent');
+  let ctSpec = null;
+  function openEdit(key) {
+    if (!A.can('edit')) { A.needPermission('edit'); return; }
+    const spec = editSpec(key);
+    if (!spec || !dlgCt) return;
+    ctSpec = spec;
+    $('#contentTitle').textContent = spec.title;
+    $('#contentFields').innerHTML = spec.fields.map((f) => `<label class="cf"><span>${esc(f.l)}</span>${
+      f.opts ? `<select name="${f.n}">${f.opts.map(([v, l]) => `<option value="${v}"${v === f.v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`
+      : f.area ? `<textarea name="${f.n}" rows="${f.area}"${f.req ? ' required' : ''}>${esc(f.v)}</textarea>`
+      : `<input type="text" name="${f.n}" value="${esc(f.v)}"${f.req ? ' required' : ''}${f.ltr ? ' dir="ltr" inputmode="numeric"' : ''}>`}</label>`).join('');
+    const edited = !!(content[spec.id] || {})[spec.key];
+    $('#contentOrig').hidden = !(spec.base && edited);
+    $('#contentDel').hidden = !(spec.id !== 'prayers' && (spec.base || spec.added));
+    A.openDialog(dlgCt);
+  }
+  async function saveContent(id, key, value) {
+    if (A.cloudMode) {
+      if (!A.online()) { toast('ഓൺലൈൻ അല്ല / ലോഗിൻ ചെയ്തിട്ടില്ല — ഇതിന് ഇന്റർനെറ്റ് വേണം', 4000); return false; }
+      try { await Cloud.saveContent(id, key, value); } catch (err) { A.cloudError(err); return false; }
+    }
+    content = Object.assign({}, content, { [id]: Object.assign({}, content[id]) });
+    if (value === null) delete content[id][key]; else content[id][key] = value;
+    LS.set(CONTENT_LS, content);
+    applyContent();
+    redrawOpen();
+    return true;
+  }
+  if (dlgCt) {
+    $('#contentForm').addEventListener('submit', async (e) => {
+      if (e.submitter && e.submitter.value === 'cancel') return;
+      e.preventDefault();
+      const spec = ctSpec, v = {};
+      for (const f of spec.fields) v[f.n] = ($(`[name="${f.n}"]`, dlgCt).value || '').trim();
+      const out = spec.make(v);
+      if (typeof out === 'string') { toast(out, 4500); return; }
+      if (await saveContent(spec.id, spec.key, out)) { dlgCt.close(); toast('സേവ് ചെയ്തു ✓'); }
+    });
+    $('#contentOrig').addEventListener('click', async () => {
+      if (!(await A.confirmBox('യഥാർത്ഥം', 'ഈ തിരുത്തൽ മായ്ച്ച് ആപ്പിലെ യഥാർത്ഥ പാഠം തിരികെ കൊണ്ടുവരട്ടെ?', 'ശരി'))) return;
+      if (await saveContent(ctSpec.id, ctSpec.key, null)) { dlgCt.close(); toast('യഥാർത്ഥ പാഠം തിരികെ'); }
+    });
+    $('#contentDel').addEventListener('click', async () => {
+      if (!(await A.confirmBox('നീക്കുക', 'ഇത് എല്ലാവർക്കും പട്ടികയിൽ നിന്ന് നീക്കം ചെയ്യട്ടെ?', 'നീക്കുക'))) return;
+      const spec = ctSpec;
+      if (!(await saveContent(spec.id, spec.key, spec.added ? null : { del: true }))) return;
+      dlgCt.close();
+      // the page of the removed entry is gone: back to the list
+      const d = spec.id === 'names' ? dlgNames : dlgPar;
+      if (d.open && /^\d/.test(d.dataset.view || '')) history.back();
+      toast('നീക്കി');
+    });
+  }
+  [dlgPr, dlgPar, dlgNames].forEach((d) => d.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-edit], [data-edit-new]');
+    if (!el) return;
+    e.stopPropagation();
+    openEdit(el.dataset.edit || 'new:' + el.dataset.editNew);
+  }, true));
 
   // ======================= menu + deep links =======================
   Object.assign(A.hooks.menu, {

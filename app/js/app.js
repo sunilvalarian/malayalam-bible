@@ -240,7 +240,7 @@
   // js/features.js (reading plans, audio, prayers, …) hooks in here: render = a chapter was drawn,
   // selection = the selected verses changed, userdata = personal data came from another device / tab,
   // menu / open = ☰ items and ?open= deep links it handles
-  const hooks = { render: [], selection: [], userdata: [], menu: {}, open: {} };
+  const hooks = { render: [], selection: [], userdata: [], content: [], menu: {}, open: {} };
   const runHooks = (name, arg) => hooks[name].forEach((fn) => { try { fn(arg); } catch (e) { console.error(e); } });
   const cur = { book: null, chapter: null };
   const selection = new Set();
@@ -610,12 +610,14 @@
   const isPhone = matchMedia('(pointer: coarse)').matches;
 
   // app: a link to the app itself (☰ → ആപ്പ് പങ്കിടുക), no picture
-  async function openShare(app) {
+  // the share sheet for given verses p = { b, c, vs, body, ref } (ഇന്നത്തെ വചനം), not the selection
+  const openShareText = (p) => openShare(false, p);
+  async function openShare(app, given) {
     const chapter = !!app;
     const p = app
       ? { b: cur.book, c: cur.chapter, vs: [], ref: 'പരിഷ്കരിച്ച മലയാളം ബൈബിൾ', chapter: true,
         body: 'പരിഷ്കരിച്ച മലയാളം ബൈബിൾ — ഫോണിലും കമ്പ്യൂട്ടറിലും വായിക്കാം, ആപ്പ് ആയി ഇൻസ്റ്റാൾ ചെയ്താൽ ഓഫ്‌ലൈനിലും.' }
-      : selectedParts();
+      : given || selectedParts();
     if (!$('#dlgShare')) {   // an older cached index.html without the share sheet: the old way
       const text = `${p.body}\n— ${p.ref}`;
       clearSelection();
@@ -897,10 +899,14 @@
     const book = bookMap.get(b);
     if (!book || !book.chapters.has(c)) return go(b, c, opts);   // says it's unavailable; the list stays open
     opts = Object.assign({}, opts, { push: true });
-    if (hist.stack[hist.stack.length - 1] !== d.id || hist.pendingBack || !LISTS[d.id]) { d.close(); return go(b, c, opts); }
+    // d's entry is on top, or a step taken inside d (a person's page, one parallel): that one is kept,
+    // with the entries of d and its steps below it, so Back comes to the same page and then one step back
+    const at = hist.stack.lastIndexOf(d.id);
+    const steps = at < 0 ? -1 : hist.stack.length - 1 - at;
+    if (steps < 0 || hist.stack.slice(at + 1).some((it) => typeof it !== 'object' || it.dlg !== d.id) || hist.pendingBack || !LISTS[d.id]) { d.close(); return go(b, c, opts); }
     // (dlg: the entry can still be the one of a dialog that closed just before d opened)
-    history.replaceState(Object.assign({}, history.state, { dlg: d.id, list: LISTS[d.id].save() }), '');
-    hist.stack.pop();
+    history.replaceState(Object.assign({}, history.state, { dlg: d.id, list: LISTS[d.id].save(), steps }), '');
+    hist.stack.splice(at);
     d.dataset.popClose = '1';
     d.close();
     return go(b, c, opts);
@@ -918,6 +924,8 @@
     if (d && !d.open && (!L.ok || L.ok())) {
       d.showModal();
       hist.stack.push(d.id);
+      // the steps that were open inside it: Back goes through them again (L.back: one step back)
+      for (let k = 0; k < (s.steps || 0); k++) hist.stack.push({ dlg: d.id, undo: () => (L.back ? L.back(s.list) : L.restore(s.list)) });
       L.restore(s.list);
     }
   }
@@ -1471,11 +1479,15 @@
       </div>
       ${word ? `<div class="lect-word">
         <div class="tag">${i === today ? 'ഇന്നത്തെ വചനം' : 'ഈ ദിവസത്തെ വചനം'}</div>
-        <blockquote>${esc(word.text)}</blockquote>
-        <div class="ref">${esc(word.ref)}</div>
+        <figure class="verse-card">
+          <blockquote>${esc(word.text)}</blockquote>
+          <figcaption>— ${esc(word.ref)}</figcaption>
+          <div class="foot">പരിഷ്കരിച്ച മലയാളം ബൈബിൾ${canLink ? ' · ' + esc(SITE) : ''}</div>
+        </figure>
         <div class="row">
-          <button data-lect-copy="word"><svg><use href="#i-copy"/></svg>പകർത്തുക</button>
-          <button data-lect-go="${esc(word.b)}/${word.c}/${word.v}/${word.ve || ''}"><svg><use href="#i-book"/></svg>ബൈബിളിൽ തുറക്കുക</button>
+          <button class="btn sm" data-lect-share><svg><use href="#i-share"/></svg>പങ്കിടുക</button>
+          <button class="btn sm" data-lect-copy="word"><svg><use href="#i-copy"/></svg>പകർത്തുക</button>
+          <button class="btn sm" data-lect-go="${esc(word.b)}/${word.c}/${word.v}/${word.ve || ''}"><svg><use href="#i-book"/></svg>ബൈബിളിൽ തുറക്കുക</button>
         </div>
       </div>` : ''}
       <nav class="lect-jump">${day.r.map((r, k) => `<button data-jump="${k}"${k ? '' : ' class="on"'}>${READING_SHORT[r[0]]}</button>`).join('')}</nav>
@@ -1508,6 +1520,12 @@
     if (goBtn) {
       const [b, c, v, ve] = goBtn.dataset.lectGo.split('/');
       openFromList($('#dlgReadings'), b, +c, { verse: +v, verseEnd: ve ? +ve : null });
+      return;
+    }
+    if (e.target.closest('[data-lect-share]') && lect.word) {
+      const w = lect.word, vs = [];
+      for (let x = w.v; x <= (w.ve || w.v); x++) vs.push(x);
+      openShareText({ b: w.b, c: w.c, vs, body: w.text, ref: w.ref });
       return;
     }
     const cp = e.target.closest('[data-lect-copy]');
@@ -2656,6 +2674,7 @@ p{margin:0 0 .9em}
   if (cloudMode) {
     Cloud.on((type, data) => {
       if (type === 'chapters') onCloudChapters(data);
+      else if (type === 'content') runHooks('content', data);
       else if (type === 'auth') onAuthChanged();
       else if (type === 'role') onRoleChanged();
       else if (type === 'ai') onAiChanged(data);
@@ -2779,7 +2798,7 @@ p{margin:0 0 .9em}
   window.AppAPI = {
     $, $$, esc, debounce, LS, P, CAT, catById, hooks, cur, selection, user, settings, reader, LISTS, LECT, Usage, Cloud, cloudMode,
     get books() { return books; }, get bookMap() { return bookMap; },
-    toast, confirmBox, openDialog, pushStep, openFromList, go, goRef, bookName, refText, vkey, splitKey, saveUser, saveSettings,
+    toast, confirmBox, openDialog, pushStep, openFromList, go, goRef, bookName, refText, findBook, openShareText, vkey, splitKey, saveUser, saveSettings,
     selectedParts, clearSelection, copyText, can, needPermission, openLogin, rerenderKeep, cloudError, scrollToVerse, openNote,
     lectSegments, lectText, lectWord, lectTodayIndex, isoDay, dayOf, dayText, WEEKDAY, MONTH, renderReadings, neighbours,
     get lectDay() { return LECT[lect.i]; },   // the day the readings window shows

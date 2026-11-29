@@ -320,6 +320,11 @@
           (snap) => this._emit('chapters', snap.docs.map((d) => d.data())),
           (e) => this._emit('error', e)
         );
+        // edits to the prayers, gospel parallels and people & places (☰ → പ്രാർത്ഥനയും പഠനവും)
+        db.collection('content').onSnapshot(
+          (snap) => this._emit('content', Object.fromEntries(snap.docs.map((d) => [d.id, d.data().items || {}]))),
+          () => {}
+        );
       }
       // the admin switches that open upload / editing to everyone apply immediately
       db.collection('settings').doc('permissions').onSnapshot((snap) => {
@@ -820,6 +825,11 @@
         book, chapter, items: items || [], deleted: items === null, bookName: bookName || null,
         hasBase: !!hasBase, updatedAt: ts(), updatedBy: this.user.email,
       });
+    },
+    // one item of content/{id} (prayers | parallels | names); value null = back to the bundled text
+    saveContent(id, key, value) {
+      const v = value === null ? fb.firestore.FieldValue.delete() : value;
+      return db.collection('content').doc(id).set({ items: { [key]: v }, updatedBy: this.user.email, updatedAt: ts() }, { merge: true });
     },
     removeChapter(book, chapter) { return db.collection('chapters').doc(`${book}_${chapter}`).delete(); },
     log(action, book, chapter, detail) {

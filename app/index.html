@@ -514,6 +514,22 @@
   <div class="sheet-body" id="lectioBody"></div>
 </dialog>
 
+<!-- editors: a mystery, prayer, station, parallel or person / place (js/features.js, openEdit) -->
+<dialog class="modal" id="dlgContent" aria-label="തിരുത്തുക">
+  <form method="dialog" id="contentForm">
+    <h2 id="contentTitle">തിരുത്തുക</h2>
+    <div id="contentFields" class="cf-fields"></div>
+    <p class="hint">മാറ്റം എല്ലാ വായനക്കാർക്കും കാണാം.</p>
+    <div class="modal-actions">
+      <button type="button" class="btn danger ghost" id="contentDel" hidden>നീക്കുക</button>
+      <button type="button" class="btn ghost" id="contentOrig" hidden>യഥാർത്ഥം</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>റദ്ദാക്കുക</button>
+      <button value="save" class="btn primary">സേവ്</button>
+    </div>
+  </form>
+</dialog>
+
 <!-- report a mistake in the text -->
 <dialog class="modal" id="dlgReport" aria-label="തെറ്റ് അറിയിക്കുക">
   <form method="dialog">
