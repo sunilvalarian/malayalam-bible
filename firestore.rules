@@ -334,6 +334,61 @@ service cloud.firestore {
       allow read, write: if signedIn() && request.auth.uid == uid && active();
     }
 
+    // ---- mistakes in the text reported by readers (tap a verse → കൂടുതൽ → തെറ്റ് അറിയിക്കുക) ----
+    // Any signed-in user who isn't blocked can send one; editors read them, mark them done and delete them.
+    match /reports/{id} {
+      allow read, delete: if isEditor();
+      allow create: if active()
+        && request.resource.data.keys().hasOnly(['book', 'chapter', 'verses', 'text', 'note', 'uid', 'by', 'name', 'at', 'status'])
+        && request.resource.data.keys().hasAll(['book', 'chapter', 'verses', 'note', 'uid', 'by', 'at', 'status'])
+        && request.resource.data.book is string && request.resource.data.book.size() > 0 && request.resource.data.book.size() <= 20
+        && request.resource.data.chapter is int && request.resource.data.chapter > 0 && request.resource.data.chapter <= 200
+        && request.resource.data.verses is string && request.resource.data.verses.size() <= 100
+        && (!('text' in request.resource.data) || (request.resource.data.text is string && request.resource.data.text.size() <= 3000))
+        && request.resource.data.note is string && request.resource.data.note.size() > 0 && request.resource.data.note.size() <= 1000
+        && (!('name' in request.resource.data) || (request.resource.data.name is string && request.resource.data.name.size() <= 100))
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.by == myEmail()
+        && request.resource.data.at == request.time
+        && request.resource.data.status == 'open';
+      allow update: if isEditor()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'resolvedBy', 'resolvedAt'])
+        && request.resource.data.status in ['open', 'done']
+        && request.resource.data.resolvedBy == myEmail()
+        && request.resource.data.resolvedAt == request.time;
+    }
+
+    // ---- reading groups: a reading plan read together (id = a 6-letter code shared by the owner) ----
+    // Knowing the code is the invitation: groups can't be listed, only opened by code. Each member
+    // writes only their own progress; the owner can remove members and the group.
+    function groupPath(code) { return /databases/$(database)/documents/groups/$(code); }
+    match /groups/{code} {
+      allow get: if active();
+      allow list: if false;
+      allow create: if active() && code.matches('^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$')
+        && request.resource.data.keys().hasOnly(['name', 'plan', 'start', 'owner', 'ownerName', 'createdAt'])
+        && request.resource.data.keys().hasAll(['name', 'plan', 'start', 'owner', 'createdAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60
+        && request.resource.data.plan is string && request.resource.data.plan.matches('^[a-z0-9]{2,20}$')
+        && request.resource.data.start is string && request.resource.data.start.matches('^20[0-9]{2}-[01][0-9]-[0-3][0-9]$')
+        && (!('ownerName' in request.resource.data) || (request.resource.data.ownerName is string && request.resource.data.ownerName.size() <= 100))
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if false;
+      allow delete: if active() && resource.data.owner == request.auth.uid;
+
+      match /members/{uid} {
+        allow read: if active() && exists(groupPath(code));
+        allow create, update: if active() && uid == request.auth.uid && exists(groupPath(code))
+          && request.resource.data.keys().hasOnly(['name', 'done', 'at'])
+          && request.resource.data.name is string && request.resource.data.name.size() <= 100
+          && request.resource.data.done is list && request.resource.data.done.size() <= 400
+          && request.resource.data.at == request.time;
+        allow delete: if active() && (uid == request.auth.uid
+          || (exists(groupPath(code)) && get(groupPath(code)).data.owner == request.auth.uid));
+      }
+    }
+
     // ---- passkeys (id = WebAuthn credential id, base64url) ----
     // A signed-in user registers a public key for their own account. Signing in with it is
     // verified by the Cloudflare Pages Function (functions/api/passkey/verify.js), which uses a
