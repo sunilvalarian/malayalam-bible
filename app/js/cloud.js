@@ -858,6 +858,49 @@
       return db.collection('userdata').doc(this.user.uid).set(doc, { merge: true });
     },
 
+    // ---- mistakes reported by readers (☰ → തെറ്റ് റിപ്പോർട്ടുകൾ for editors; firestore.rules → reports) ----
+    sendReport(r) {
+      if (!this.user) return Promise.reject(err('auth/required'));
+      return db.collection('reports').add({
+        book: String(r.book).slice(0, 20), chapter: +r.chapter, verses: String(r.verses || '').slice(0, 100),
+        text: String(r.text || '').slice(0, 3000), note: String(r.note || '').trim().slice(0, 1000),
+        uid: this.user.uid, by: this.user.email || '', name: clip(this.user.name), at: ts(), status: 'open',
+      });
+    },
+    async listReports() {
+      const snap = await db.collection('reports').orderBy('at', 'desc').limit(300).get();
+      return docs(snap).map((d) => Object.assign(d, { at: tms(d.at), resolvedAt: tms(d.resolvedAt) }));
+    },
+    setReportStatus(id, status) {
+      return db.collection('reports').doc(id).update({ status, resolvedBy: this.user.email || '', resolvedAt: ts() });
+    },
+    deleteReport(id) { return db.collection('reports').doc(id).delete(); },
+
+    // ---- reading groups: a reading plan read together (groups/{code}, members/{uid}) ----
+    async createGroup(code, name, plan, start) {
+      await db.collection('groups').doc(code).set({
+        name: String(name).trim().slice(0, 60), plan, start, owner: this.user.uid, ownerName: clip(this.user.name), createdAt: ts(),
+      });
+    },
+    async getGroup(code) {
+      const snap = await db.collection('groups').doc(code).get();
+      return snap.exists ? Object.assign({ code }, snap.data()) : null;
+    },
+    setGroupMember(code, done) {
+      return db.collection('groups').doc(code).collection('members').doc(this.user.uid)
+        .set({ name: clip(this.user.name || (this.user.email || '').split('@')[0]), done: done.slice(0, 400), at: ts() });
+    },
+    async listGroupMembers(code) {
+      const snap = await db.collection('groups').doc(code).collection('members').get();
+      return docs(snap, 'uid').map((d) => Object.assign(d, { at: tms(d.at) }));
+    },
+    leaveGroup(code) { return db.collection('groups').doc(code).collection('members').doc(this.user.uid).delete(); },
+    async deleteGroup(code) {
+      const snap = await db.collection('groups').doc(code).collection('members').get();
+      await Promise.all(snap.docs.map((d) => d.ref.delete()));
+      await db.collection('groups').doc(code).delete();
+    },
+
     // ---- admin (every write is checked again by firestore.rules) ----
     async listUsers() {
       const snap = await db.collection('users').get();

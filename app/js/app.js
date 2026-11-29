@@ -38,7 +38,8 @@
   let cloudDocs = new Set();                              // chapter override docs that exist in Firestore
   let overlay = cloudMode ? LS.get('cloudOverlay', { books: {} }) : LS.get('overlay', { books: {} });
   const can = (perm) => (cloudMode ? Cloud.can(perm) : LocalOwner.isUnlocked());
-  const user = Object.assign({ hl: {}, bm: {}, notes: {} }, LS.get('user', {}));
+  // hl / bm / notes: the verse bar; plans, mem (verses to learn by heart), days (days read, for the streak): js/features.js
+  const user = Object.assign({ hl: {}, bm: {}, notes: {}, plans: {}, mem: {}, days: {} }, LS.get('user', {}));
   const settings = Object.assign({
     fontSize: 20, lineHeight: 1.9, font: 'noto-serif', theme: 'light', layout: 'verse',
     numbers: true, headings: true, ver: 'orig', last: null, recent: [], history: [], whole: false, scope: 'all',
@@ -236,6 +237,11 @@
   }
 
   // ---------- state ----------
+  // js/features.js (reading plans, audio, prayers, …) hooks in here: render = a chapter was drawn,
+  // selection = the selected verses changed, userdata = personal data came from another device / tab,
+  // menu / open = ☰ items and ?open= deep links it handles
+  const hooks = { render: [], selection: [], userdata: [], menu: {}, open: {} };
+  const runHooks = (name, arg) => hooks[name].forEach((fn) => { try { fn(arg); } catch (e) { console.error(e); } });
   const cur = { book: null, chapter: null };
   const selection = new Set();
   const reader = $('#reader');
@@ -336,6 +342,7 @@
     if (opts.keepScroll != null) window.scrollTo(0, opts.keepScroll);
     else if (opts.verse) scrollToVerse(opts.verse, opts.verseEnd, true);
     else window.scrollTo(0, 0);
+    runHooks('render', opts);
   }
 
   // ---------- AI translation ----------
@@ -454,6 +461,7 @@
     selection.clear();
     $$('.v.sel', reader).forEach((e) => e.classList.remove('sel'));
     $('#actionbar').hidden = true;
+    $('#actionbar').classList.remove('more-open');
     document.body.classList.remove('selecting');
     const i = hist.stack.lastIndexOf('sel');
     if (i >= 0) { hist.stack.splice(i, 1); if (keepEntry !== true) popEntries(1); }
@@ -479,6 +487,7 @@
     $('[data-act="bookmark"]', bar).classList.toggle('on', keys.every((k) => user.bm[k]));
     $('[data-act="note"]', bar).classList.toggle('on', [...selection].some((v) => noteFor(cur.book, cur.chapter, v)));
     $('[data-act="edit"]', bar).disabled = selection.size !== 1;
+    runHooks('selection');
   }
 
   // the selected verses as shown (verse numbers when there are several) and their reference
@@ -613,7 +622,8 @@
       if (navigator.share) { try { await navigator.share({ title: p.ref, text }); } catch (err) { /* cancelled */ } } else toast((await copyText(text)) ? 'പങ്കിടാനായി പകർത്തി' : 'പകർത്താൻ കഴിഞ്ഞില്ല');
       return;
     }
-    shareCtx = Object.assign(p, { link: appLink() + (app ? '' : `#/${encodeURIComponent(p.b)}/${p.c}/${p.vs[0]}`) });
+    // ?v= is for the link preview (functions/index.js puts the verse in the card WhatsApp shows); the app reads the #part
+    shareCtx = Object.assign(p, { link: appLink() + (app ? '' : `?v=${encodeURIComponent(p.b)}.${p.c}.${P.compressRanges(p.vs).replace(/[–]/g, '-').replace(/[^\d,-]/g, '')}#/${encodeURIComponent(p.b)}/${p.c}/${p.vs[0]}`) });
     shareCtx.img = chapter ? Promise.resolve(null) : verseImage(p).catch((err) => { console.warn('share image', err); return null; });
     $('#shareTitle').textContent = 'പങ്കിടുക · ' + p.ref;
     $('#shareVerse').textContent = p.body;
@@ -1481,6 +1491,7 @@
           <div class="lect-actions">
             <button class="btn sm" data-lect-go="${esc(id)}/${c}/${a}/${z > a ? z : ''}"><svg><use href="#i-book"/></svg>ബൈബിളിൽ തുറക്കുക</button>
             <button class="btn sm" data-lect-copy="${k}"><svg><use href="#i-copy"/></svg>പകർത്തുക</button>
+            ${kind === 'gospel' ? `<button class="btn sm" data-lectio="${k}"><svg><use href="#i-note"/></svg>ധ്യാനിക്കുക</button>` : ''}
           </div>
         </section>`;
       }).join('')}
@@ -2197,6 +2208,7 @@ p{margin:0 0 .9em}
     else if (a === 'backup') exportBackup();
     else if (a === 'restore') $('#restoreInput').click();
     else if (a === 'install') installApp();
+    else if (hooks.menu[a]) hooks.menu[a]();
     else if (a === 'reset') {
       const n = Object.values(overlay.books).reduce((s, b) => s + Object.keys(b.chapters || {}).length, 0);
       if (!n) { toast('തിരുത്തലുകൾ ഒന്നുമില്ല'); return; }
@@ -2431,6 +2443,8 @@ p{margin:0 0 .9em}
     history.replaceState(history.state, '', location.pathname + search + location.hash);
     if (a === 'login') { if (!(cloudMode && Cloud.user) && !LocalOwner.isUnlocked()) openLogin('signin'); return; }
     if (['upload', 'edit', 'admin'].includes(a)) menuAction(a);
+    else if (a === 'readings') openReadings();
+    else if (hooks.open[a]) hooks.open[a]();
   }
 
   // local owner unlocked / locked (possibly in another tab)
@@ -2447,11 +2461,11 @@ p{margin:0 0 .9em}
   // Only entries that changed are written (per key), so nothing made on another device — or in the
   // second before a snapshot arrives — is overwritten. Data on the device belongs to one account
   // (userOwner); it is cleared on logout so the next person never inherits it.
-  const DATA_KEYS = ['hl', 'bm', 'notes'];
+  const DATA_KEYS = ['hl', 'bm', 'notes', 'plans', 'mem', 'days'];
   const itemTime = (v) => (typeof v === 'number' ? v : (v && v.t) || 0);
   const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
   const clone = (o) => (o === undefined ? undefined : JSON.parse(JSON.stringify(o)));
-  const emptyData = () => ({ hl: {}, bm: {}, notes: {} });
+  const emptyData = () => ({ hl: {}, bm: {}, notes: {}, plans: {}, mem: {}, days: {} });
   let syncBase = null;       // null = not syncing (signed out)
   let syncUid = null;
   const baseKey = (uid) => 'syncBase.' + uid;
@@ -2561,6 +2575,7 @@ p{margin:0 0 .9em}
       await flushUserData();                                  // upload entries made on this device
     } catch (err) { if (syncUid === u.uid) console.warn(err); }   // (not after a sign-out that raced this load)
     updateCounts();
+    runHooks('userdata');
     if (cur.book) rerenderKeep();
   }
 
@@ -2568,7 +2583,7 @@ p{margin:0 0 .9em}
     if (!syncBase || !Cloud.user || syncUid !== Cloud.user.uid) return;
     const changed = applyRemote(data || {});
     pushUserData();
-    if (changed) { if (!selection.size) rerenderKeep(); updateCounts(); }
+    if (changed) { if (!selection.size) rerenderKeep(); updateCounts(); runHooks('userdata'); }
   }
 
   // keep open tabs of this browser in step: another tab changed (or cleared) personal data,
@@ -2586,6 +2601,7 @@ p{margin:0 0 .9em}
     DATA_KEYS.forEach((k) => { user[k] = (fresh && fresh[k]) || {}; });
     updateCounts();
     if (cur.book && !selection.size) rerenderKeep();
+    runHooks('userdata');
   });
 
   function onRoleChanged() {
@@ -2759,12 +2775,26 @@ p{margin:0 0 .9em}
     });
   }
 
+  // ---------- for js/features.js ----------
+  window.AppAPI = {
+    $, $$, esc, debounce, LS, P, CAT, catById, hooks, cur, selection, user, settings, reader, LISTS, LECT, Usage, Cloud, cloudMode,
+    get books() { return books; }, get bookMap() { return bookMap; },
+    toast, confirmBox, openDialog, pushStep, openFromList, go, goRef, bookName, refText, vkey, splitKey, saveUser, saveSettings,
+    selectedParts, clearSelection, copyText, can, needPermission, openLogin, rerenderKeep, cloudError, scrollToVerse, openNote,
+    lectSegments, lectText, lectWord, lectTodayIndex, isoDay, dayOf, dayText, WEEKDAY, MONTH, renderReadings, neighbours,
+    get lectDay() { return LECT[lect.i]; },   // the day the readings window shows
+    online: () => cloudMode && cloudStatus === 'ready' && !!Cloud.user,
+    openSearchFor(q) { openSearch(); $('#searchInput').value = q; runSearch(); },
+  };
+
   // ---------- boot ----------
   // dialogs use history entries; the browser's own scroll restoration would undo verse jumps
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   let pendingLink = null;
   // a reload keeps the history entry of a dialog / selection that was open; it isn't open any more
   if (history.state && (history.state.dlg || history.state.sel)) history.replaceState({ d: history.state.d }, '', location.href);
+  // a shared verse link: ?v= was only for the link preview (the #/BOOK/chapter/verse part opens it)
+  if (/[?&]v=/.test(location.search)) history.replaceState(history.state, '', location.pathname + location.search.replace(/([?&])v=[^&]*&?/, '$1').replace(/[?&]$/, '') + location.hash);
   hist.depth = (history.state && history.state.d) || 0;
   buildLibrary();
   applySettings();

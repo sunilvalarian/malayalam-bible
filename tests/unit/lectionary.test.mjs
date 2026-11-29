@@ -12,8 +12,14 @@ const books = new Map(ctx.window.BIBLE_DATA.books.map((b) => [b.id, b]));
 const days = ctx.window.LECTIONARY.days;
 
 // verses the bundled text doesn't have yet (the readings window lists them as missing)
-// (Psalm 103 has only verses 1-4 so far; Luke 2:30-31 is one sentence in this translation, printed as verse 30)
-const KNOWN_MISSING = new Set(['PSA 103:8', 'PSA 103:10', 'LUK 2:31']);
+// (Psalm 103 has only verses 1-4 so far, Psalm 104 starts at verse 7 and Psalm 69 lacks 2-22: pages not yet typed;
+// Luke 2:30-31 is one sentence in this translation, printed as verse 30)
+const KNOWN_MISSING = new Set([
+  'PSA 103:8', 'PSA 103:9', 'PSA 103:10', 'PSA 103:11', 'PSA 103:12', 'PSA 103:13', 'PSA 103:14', 'PSA 103:17', 'PSA 103:18',
+  'PSA 104:1', 'PSA 104:2', 'PSA 104:5', 'PSA 104:6',
+  'PSA 69:7', 'PSA 69:8', 'PSA 69:9', 'PSA 69:20', 'PSA 69:21',
+  'LUK 2:31',
+]);
 
 const has = (id, c, v) => {
   const b = books.get(id);

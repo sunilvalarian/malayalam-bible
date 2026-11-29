@@ -4,13 +4,15 @@
  * `git push` the new version is picked up in the background (past the browser's HTTP cache)
  * and the open page is told, so it can offer to reload (js/app.js, 'content-updated').
  * Bump VERSION when the list of files changes (and APP_VERSION in js/usage.js with it). */
-const VERSION = 'v33';
+const VERSION = 'v34';
 const CACHE = 'ml-bible-' + VERSION;
 const FONT_CACHE = 'ml-bible-fonts';
-const LIB_CACHE = 'ml-bible-lib';       // versioned CDN files (the URL changes with the version)
+const LIB_CACHE = 'ml-bible-lib';
+const VOTD_CACHE = 'ml-bible-votd';     // the next days' verse for the daily reminder, written by js/features.js       // versioned CDN files (the URL changes with the version)
 const SHELL = [
   './', './index.html', './css/style.css',
   './js/books.js', './js/data.js', './js/lectionary.js', './js/parser.js', './js/pdf-extract.js', './js/docx-extract.js', './js/ocr.js', './js/firebase-config.js', './js/cloud.js', './js/usage.js', './js/auth-ui.js', './js/app.js',
+  './js/parallels.js', './js/names.js', './js/prayers.js', './js/features.js',
   './admin.html', './css/admin.css', './js/admin.js',
   './app.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/apple-touch-icon.png',
 ];
@@ -69,7 +71,7 @@ const announce = () => self.clients.matchAll({ type: 'window' })
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then(async (keys) => {
-    const old = keys.filter((k) => k !== CACHE && k !== FONT_CACHE && k !== LIB_CACHE);
+    const old = keys.filter((k) => k !== CACHE && k !== FONT_CACHE && k !== LIB_CACHE && k !== VOTD_CACHE);
     await Promise.all(old.map((k) => caches.delete(k)));
     await self.clients.claim();
     // an update (not the first install): the open page still runs the old files
@@ -145,5 +147,38 @@ self.addEventListener('fetch', (e) => {
     if (hit) { e.waitUntil(refresh); return clean(hit); }
     const res = await refresh;
     return res || (req.mode === 'navigate' ? clean(await c.match(isAdmin ? './admin.html' : './index.html')) : Response.error());
+  }));
+});
+
+// ---- daily reminder (☰ → വായനാ പദ്ധതികൾ → ഓർമ്മപ്പെടുത്തൽ) ----
+// Periodic Background Sync (Chrome on Android, installed app): the browser wakes this worker about
+// once a day; the verse of the day (and the reading plans' portion) were written ahead by the page
+// into VOTD_CACHE, since the worker has no Bible text of its own. At most one notification a day,
+// not before 6 in the morning.
+self.addEventListener('periodicsync', (e) => {
+  if (e.tag !== 'daily-verse') return;
+  e.waitUntil((async () => {
+    const now = new Date();
+    if (now.getHours() < 6) return;
+    const iso = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+    const c = await caches.open(VOTD_CACHE);
+    const shown = await c.match('./votd-shown');
+    if (shown && (await shown.text()) === iso) return;
+    const res = await c.match('./votd.json');
+    const day = res && ((await res.json()).days || {})[iso];
+    if (!day) return;
+    await self.registration.showNotification(day.title, {
+      body: day.body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: 'daily-verse', data: { url: './?open=readings' },
+    });
+    await c.put('./votd-shown', new Response(iso));
+  })());
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || './', self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    const open = list.find((w) => w.url.startsWith(self.registration.scope));
+    if (open) return open.focus().then((w) => (w && w.navigate ? w.navigate(url) : null)).catch(() => self.clients.openWindow(url));
+    return self.clients.openWindow(url);
   }));
 });

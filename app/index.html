@@ -74,6 +74,18 @@
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/></symbol>
     <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
     <symbol id="i-cross" viewBox="0 0 24 24"><path d="M12 3v18M6 9h12"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6 5v14M18 5 9 12l9 7z"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M18 5v14M6 5l9 7-9 7z"/></symbol>
+    <symbol id="i-headphones" viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="5" height="7" rx="2"/><rect x="16" y="14" width="5" height="7" rx="2"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></symbol>
+    <symbol id="i-brain" viewBox="0 0 24 24"><path d="M12 5a3 3 0 0 0-5.6-1.5A3 3 0 0 0 4 8a3 3 0 0 0 0 5 3 3 0 0 0 2.5 4.5A3 3 0 0 0 12 19zM12 5a3 3 0 0 1 5.6-1.5A3 3 0 0 1 20 8a3 3 0 0 1 0 5 3 3 0 0 1-2.5 4.5A3 3 0 0 1 12 19z"/></symbol>
+    <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol>
+    <symbol id="i-rosary" viewBox="0 0 24 24"><circle cx="12" cy="4" r="1.3"/><circle cx="17.5" cy="6.5" r="1.3"/><circle cx="19.5" cy="12" r="1.3"/><circle cx="6.5" cy="6.5" r="1.3"/><circle cx="4.5" cy="12" r="1.3"/><circle cx="7" cy="16.5" r="1.3"/><circle cx="17" cy="16.5" r="1.3"/><path d="M12 15v7M9.5 18h5"/></symbol>
+    <symbol id="i-plan" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M8.5 15.5l2 2 4.5-4.5"/></symbol>
     <symbol id="i-ticket" viewBox="0 0 24 24"><path d="M3 7h18v3.5a1.5 1.5 0 0 0 0 3V17H3v-3.5a1.5 1.5 0 0 0 0-3z"/><path d="M15 7v10" stroke-dasharray="2 2"/></symbol>
   </defs>
 </svg>
@@ -131,6 +143,15 @@
     <button data-act="bookmark"><svg><use href="#i-bookmark"/></svg><span>ബുക്ക്മാർക്ക്</span></button>
     <button data-act="note"><svg><use href="#i-note"/></svg><span>കുറിപ്പ്</span></button>
     <button data-act="edit" data-perm="edit"><svg><use href="#i-edit"/></svg><span>തിരുത്തുക</span></button>
+    <button data-act="more" aria-label="കൂടുതൽ"><svg><use href="#i-more"/></svg><span>കൂടുതൽ</span></button>
+  </div>
+  <!-- കൂടുതൽ: js/features.js -->
+  <div class="actions more-row">
+    <button data-act="listen"><svg><use href="#i-headphones"/></svg><span>കേൾക്കുക</span></button>
+    <button data-act="memorize"><svg><use href="#i-brain"/></svg><span>മനഃപാഠം</span></button>
+    <button data-act="parallel" hidden><svg><use href="#i-columns"/></svg><span>സമാന്തരം</span></button>
+    <button data-act="names" hidden><svg><use href="#i-pin"/></svg><span>പേരുകൾ</span></button>
+    <button data-act="report" hidden><svg><use href="#i-flag"/></svg><span>തെറ്റ് അറിയിക്കുക</span></button>
   </div>
 </div>
 
@@ -144,6 +165,14 @@
   <nav class="menu">
     <button data-menu="install" id="menuInstall" class="install" hidden><svg><use href="#i-download"/></svg><span class="m-text">ആപ്പ് ആയി ഇൻസ്റ്റാൾ ചെയ്യുക<small>ഹോം സ്ക്രീനിൽ ചേർക്കാം, ഓഫ്‌ലൈനിലും വായിക്കാം</small></span></button>
     <button data-menu="readings"><svg><use href="#i-cal"/></svg><span class="m-text">ഇന്നത്തെ വായനകൾ<small>ഇന്നത്തെ വചനവും ദിവ്യബലിയിലെ വായനകളും</small></span></button>
+    <button data-menu="plans"><svg><use href="#i-plan"/></svg><span class="m-text">വായനാ പദ്ധതികൾ<small>ഒരു വർഷത്തിൽ ബൈബിൾ, ഗ്രൂപ്പ് വായന, ഓർമ്മപ്പെടുത്തൽ</small></span><span class="count" id="menuStreak"></span></button>
+    <div class="menu-label">പ്രാർത്ഥനയും പഠനവും</div>
+    <button data-menu="listen"><svg><use href="#i-headphones"/></svg><span class="m-text">ഈ അധ്യായം കേൾക്കുക<small>വായിച്ചുകേൾപ്പിക്കും (ഫോണിലെ മലയാളം ശബ്ദം)</small></span></button>
+    <button data-menu="prayers"><svg><use href="#i-rosary"/></svg>ജപമാല</button>
+    <button data-menu="stations"><svg><use href="#i-cross"/></svg>കുരിശിന്റെ വഴി</button>
+    <button data-menu="memory"><svg><use href="#i-brain"/></svg><span class="m-text">മനഃപാഠം<small>വാക്യങ്ങൾ കാണാപ്പാഠം പഠിക്കാൻ</small></span></button>
+    <button data-menu="parallels"><svg><use href="#i-columns"/></svg><span class="m-text">സുവിശേഷ സമാന്തരങ്ങൾ<small>ഒരേ സംഭവം നാല് സുവിശേഷങ്ങളിൽ</small></span></button>
+    <button data-menu="names"><svg><use href="#i-pin"/></svg>വ്യക്തികളും സ്ഥലങ്ങളും</button>
     <div class="menu-label">എന്റെ ലൈബ്രറി</div>
     <button data-menu="bookmarks"><svg><use href="#i-bookmark"/></svg>ബുക്ക്മാർക്കുകൾ <span class="count" id="cntBookmarks"></span></button>
     <button data-menu="highlights"><svg><use href="#i-highlight"/></svg>ഹൈലൈറ്റുകൾ <span class="count" id="cntHighlights"></span></button>
@@ -157,6 +186,7 @@
     <button data-menu="scan" data-perm="upload"><svg><use href="#i-camera"/></svg><span class="m-text">ക്യാമറയിൽ സ്കാൻ ചെയ്യുക<small>അച്ചടിച്ച ബൈബിൾ പേജിന്റെ ഫോട്ടോ എടുത്ത് ചേർക്കാം</small></span></button>
     <button data-menu="sources" data-perm="upload"><svg><use href="#i-file"/></svg><span class="m-text">ഉറവിട ഫയലുകൾ സൂക്ഷിക്കുക<small>പുസ്തകം തിരിച്ച് PDF / Word / ഫോട്ടോ — പിന്നീട് ടെക്സ്റ്റ് ആക്കി ചേർക്കാൻ</small></span></button>
     <button data-menu="edit" data-perm="edit"><svg><use href="#i-edit"/></svg>ഈ അധ്യായം തിരുത്തുക</button>
+    <button data-menu="reports" data-perm="edit"><svg><use href="#i-flag"/></svg><span class="m-text">തെറ്റ് റിപ്പോർട്ടുകൾ<small>വായനക്കാർ അറിയിച്ച തെറ്റുകൾ</small></span></button>
     <button data-menu="exportHtml" data-perm="export"><svg><use href="#i-file"/></svg>പുസ്തകം HTML ആയി ഡൗൺലോഡ്</button>
     <button data-menu="admin" data-perm="users"><svg><use href="#i-shield"/></svg><span class="m-text">അഡ്മിനിസ്ട്രേറ്റർ പോർട്ടൽ<small>ഉപയോക്താക്കൾ, റോളുകൾ, ക്ഷണങ്ങൾ, ചരിത്രം, പാസ്‌കീകൾ</small></span></button>
     <div class="menu-label">ഡാറ്റ</div>
@@ -427,6 +457,99 @@
   </div>
 </dialog>
 
+<!-- reading plans, streak, reading groups, reminder (js/features.js) -->
+<dialog class="sheet" id="dlgPlans" aria-label="വായനാ പദ്ധതികൾ">
+  <div class="sheet-head">
+    <h2 class="sheet-title"><svg><use href="#i-plan"/></svg>വായനാ പദ്ധതികൾ</h2>
+    <button class="icon-btn" data-close aria-label="അടയ്ക്കുക"><svg><use href="#i-x"/></svg></button>
+  </div>
+  <div class="sheet-body" id="plansBody"></div>
+</dialog>
+
+<!-- rosary / Way of the Cross (js/prayers.js) -->
+<dialog class="sheet" id="dlgPrayers" aria-label="പ്രാർത്ഥനകൾ">
+  <div class="sheet-head">
+    <div class="tabs" role="tablist">
+      <button role="tab" data-pr-tab="rosary">ജപമാല</button>
+      <button role="tab" data-pr-tab="stations">കുരിശിന്റെ വഴി</button>
+    </div>
+    <button class="icon-btn" data-close aria-label="അടയ്ക്കുക"><svg><use href="#i-x"/></svg></button>
+  </div>
+  <div class="sheet-body" id="prayersBody"></div>
+</dialog>
+
+<!-- verses learnt by heart -->
+<dialog class="sheet" id="dlgMemory" aria-label="മനഃപാഠം">
+  <div class="sheet-head">
+    <h2 class="sheet-title"><svg><use href="#i-brain"/></svg>മനഃപാഠം</h2>
+    <button class="icon-btn" data-close aria-label="അടയ്ക്കുക"><svg><use href="#i-x"/></svg></button>
+  </div>
+  <div class="sheet-body" id="memBody"></div>
+</dialog>
+
+<!-- gospel parallels (js/parallels.js) -->
+<dialog class="sheet wide" id="dlgParallel" aria-label="സുവിശേഷ സമാന്തരങ്ങൾ">
+  <div class="sheet-head">
+    <h2 class="sheet-title"><svg><use href="#i-columns"/></svg><span id="parTitle">സുവിശേഷ സമാന്തരങ്ങൾ</span></h2>
+    <button class="icon-btn" data-close aria-label="അടയ്ക്കുക"><svg><use href="#i-x"/></svg></button>
+  </div>
+  <div class="sheet-body" id="parBody"></div>
+</dialog>
+
+<!-- people and places (js/names.js) -->
+<dialog class="sheet" id="dlgNames" aria-label="വ്യക്തികളും സ്ഥലങ്ങളും">
+  <div class="sheet-head">
+    <h2 class="sheet-title"><svg><use href="#i-pin"/></svg><span id="namesTitle">വ്യക്തികളും സ്ഥലങ്ങളും</span></h2>
+    <button class="icon-btn" data-close aria-label="അടയ്ക്കുക"><svg><use href="#i-x"/></svg></button>
+  </div>
+  <div class="sheet-body" id="namesBody"></div>
+</dialog>
+
+<!-- Lectio Divina on the day's gospel -->
+<dialog class="sheet" id="dlgLectio" aria-label="ലെക്സിയോ ദിവീന">
+  <div class="sheet-head">
+    <h2 class="sheet-title"><svg><use href="#i-note"/></svg>ലെക്സിയോ ദിവീന <small class="hint">· ധ്യാനവായന</small></h2>
+    <button class="icon-btn" data-close aria-label="അടയ്ക്കുക"><svg><use href="#i-x"/></svg></button>
+  </div>
+  <div class="sheet-body" id="lectioBody"></div>
+</dialog>
+
+<!-- report a mistake in the text -->
+<dialog class="modal" id="dlgReport" aria-label="തെറ്റ് അറിയിക്കുക">
+  <form method="dialog">
+    <h2 id="reportTitle">തെറ്റ് അറിയിക്കുക</h2>
+    <blockquote id="reportVerse" class="quote"></blockquote>
+    <textarea id="reportNote" rows="4" maxlength="1000" required placeholder="എന്താണ് തെറ്റ്? ശരിയായ വാക്ക് / വാക്യം എഴുതുക"></textarea>
+    <div class="modal-actions">
+      <span class="spacer"></span>
+      <button value="cancel" class="btn" formnovalidate>റദ്ദാക്കുക</button>
+      <button value="send" class="btn primary">അയയ്ക്കുക</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- the editors' list of reported mistakes -->
+<dialog class="sheet" id="dlgReports" aria-label="തെറ്റ് റിപ്പോർട്ടുകൾ">
+  <div class="sheet-head">
+    <div class="tabs" role="tablist">
+      <button role="tab" data-rep-tab="open">തുറന്നവ</button>
+      <button role="tab" data-rep-tab="done">തിരുത്തിയവ</button>
+    </div>
+    <button class="icon-btn" data-close aria-label="അടയ്ക്കുക"><svg><use href="#i-x"/></svg></button>
+  </div>
+  <div class="sheet-body" id="reportsBody"></div>
+</dialog>
+
+<!-- listening: the chapter read aloud (js/features.js) -->
+<div class="player" id="player" hidden>
+  <button class="icon-btn" id="playerPrev" aria-label="മുൻ വാക്യം"><svg><use href="#i-prev"/></svg></button>
+  <button class="play" id="playerPlay" aria-label="നിർത്തുക"><svg><use href="#i-pause"/></svg></button>
+  <button class="icon-btn" id="playerNext" aria-label="അടുത്ത വാക്യം"><svg><use href="#i-next"/></svg></button>
+  <span class="player-ref" id="playerRef"></span>
+  <button class="btn sm" id="playerRate" aria-label="വേഗത">1×</button>
+  <button class="icon-btn" id="playerStop" aria-label="അടയ്ക്കുക"><svg><use href="#i-x"/></svg></button>
+</div>
+
 <!-- login screen: injected by js/auth-ui.js (#dlgLogin) -->
 
 <!-- confirm -->
@@ -456,5 +579,9 @@
 <script src="js/usage.js"></script>
 <script src="js/auth-ui.js"></script>
 <script src="js/app.js"></script>
+<script src="js/parallels.js"></script>
+<script src="js/names.js"></script>
+<script src="js/prayers.js"></script>
+<script src="js/features.js"></script>
 </body>
 </html>
