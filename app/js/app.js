@@ -416,7 +416,6 @@
   // opts.push) adds a history entry, so Back returns to where the reader was. The scroll
   // position is kept in the entry being left; the hashchange handler restores it.
   function setHash(h, push) {
-    ensureGuard();   // on the installed app's first entry: never change it
     if (push) {   // also to the same address: Back must find the entry left
       if (takeFreeEntry()) history.replaceState({ d: hist.depth }, '', h);
       else history.pushState({ d: ++hist.depth }, '', h);
@@ -811,7 +810,6 @@
     history.go(-n);
   }
   function pushEntry(item, state) {
-    ensureGuard();
     hist.stack.push(item);
     const reuse = takeFreeEntry();
     const s = Object.assign({ y: Math.round(window.scrollY), d: reuse ? hist.depth : ++hist.depth }, state);
@@ -869,14 +867,12 @@
       dropQuietly(top);
     }
     // went past everything that was open: show that entry's place; and when the last dialog closed
-    // onto an entry kept for a list or for ☰ (a page opened from it), that comes back
+    // onto an entry kept for a list (a passage or the search was opened from it), that list comes back
     const s = history.state;
-    if (k > 0 || (!hist.stack.length && s && (s.list || s.menuBack))) restoreEntry();
+    if (k > 0 || (!hist.stack.length && s && s.list)) restoreEntry();
   });
   $$('dialog').forEach((d) => {
     d.addEventListener('close', () => {
-      const fromMenu = d.dataset.fromMenu;
-      delete d.dataset.fromMenu;
       if (d.dataset.popClose) { delete d.dataset.popClose; return; }
       const i = hist.stack.lastIndexOf(d.id);
       if (i < 0) return;
@@ -886,8 +882,6 @@
         const it = hist.stack[j];
         if (j === i || (typeof it === 'object' && it.dlg === d.id)) { hist.stack.splice(j, 1); n++; }
       }
-      // ✕ on a page opened from ☰ closes both: the entry kept for ☰ goes too (Back alone returns to ☰)
-      if (fromMenu && !hist.stack.length) n++;
       popEntries(n);
     });
   });
@@ -943,7 +937,7 @@
     const steps = at < 0 ? -1 : hist.stack.length - 1 - at;
     if (steps < 0 || hist.stack.slice(at + 1).some((it) => typeof it !== 'object' || it.dlg !== d.id) || hist.pendingBack || !LISTS[d.id]) return false;
     // (dlg: the entry can still be the one of a dialog that closed just before d opened)
-    history.replaceState(Object.assign({}, history.state, { dlg: d.id, list: LISTS[d.id].save(), steps, fromMenu: d.dataset.fromMenu ? 1 : 0 }), '');
+    history.replaceState(Object.assign({}, history.state, { dlg: d.id, list: LISTS[d.id].save(), steps }), '');
     hist.stack.splice(at);
     d.dataset.popClose = '1';
     d.close();
@@ -957,9 +951,6 @@
   // Back / Forward arrived at an entry with nothing of ours open on top of it
   function restoreEntry() {
     const s = history.state || {};
-    if (s.root) { atRoot(); return; }
-    // the entry of ☰, kept while a page opened from it was open: ☰ again
-    if (s.menuBack && !$('#dlgMenu').open) { showMenu(); $('#dlgMenu').showModal(); hist.stack.push('dlgMenu'); return; }
     const L = s.dlg && s.list && LISTS[s.dlg];
     const d = L && document.getElementById(s.dlg);
     if (s.y == null && !d) return;   // an entry without a saved position: the hashchange handler opens it
@@ -968,7 +959,6 @@
     else window.scrollTo(0, s.y || 0);
     if (d && !d.open && (!L.ok || L.ok())) {
       d.showModal();
-      if (s.fromMenu) d.dataset.fromMenu = '1';
       hist.stack.push(d.id);
       // the steps that were open inside it: Back goes through them again (L.back: one step back)
       for (let k = 0; k < (s.steps || 0); k++) hist.stack.push({ dlg: d.id, undo: () => (L.back ? L.back(s.list) : L.restore(s.list)) });
@@ -978,21 +968,14 @@
   // each entry keeps the scroll position of its place, for Back / Forward
   const saveEntryY = debounce(() => {
     const s = history.state;
-    if (historyBusy() || !cur.book || (s && (s.dlg || s.sel || s.root))) return;
+    if (historyBusy() || !cur.book || (s && (s.dlg || s.sel))) return;
     history.replaceState(Object.assign({}, s, { y: Math.round(window.scrollY) }), '');
   }, 300);
 
-  // The installed app (no browser around it): its first entry is marked root, and reading goes on
-  // in an entry above it (pushed on the first tap: Chrome skips entries added without one).
-  // Back onto root keeps the page and asks for one more Back, which closes the app.
-  function ensureGuard() {
-    if (history.state && history.state.root) history.pushState({ d: ++hist.depth }, '', location.href);
-  }
-  function atRoot() {
-    if (cur.book) history.replaceState(history.state, '', `#/${cur.book}/${cur.chapter}`);
-    toast('ആപ്പ് അടയ്ക്കാൻ വീണ്ടും Back അമർത്തുക', 2500);
-  }
-  ['pointerup', 'keydown'].forEach((t) => document.addEventListener(t, () => { if (!hist.pendingBack) ensureGuard(); }, true));
+  // The installed app has no extra "press Back again to close" entry: Back from the reader closes it,
+  // like any Android app. (A guard entry pushed on the first tap came with the tap's own entry, two
+  // entries from one tap, so Chrome on Android skipped the guard on Back: one Back jumped to the
+  // start and the next closed the app.) One tap must add at most one history entry.
   $$('dialog').forEach((d) => {
     d.addEventListener('click', (e) => {
       if (e.target.closest('[data-close]')) { requestClose(d); return; }
@@ -2243,24 +2226,9 @@ p{margin:0 0 .9em}
   // ---------- menu ----------
   // every item of the ഉള്ളടക്കം and ഡാറ്റ sections (same keys as data-perm in index.html)
   const MENU_PERM = { aiList: 'ai', upload: 'upload', scan: 'upload', sources: 'upload', edit: 'edit', exportHtml: 'export', admin: 'users', exportData: 'export', backup: 'export', restore: 'restore', reset: 'reset' };
-  // ☰ → പ്രാർത്ഥനയും പഠനവും: these pages open over ☰'s history entry, so Back returns to ☰
-  // (and Back once more to the reader); their ✕ closes both
-  const MENU_BACK = new Set(['listen', 'prayers', 'stations', 'memory', 'parallels', 'names']);
   async function menuAction(a) {
     const m = $('#dlgMenu');
-    if (m.open && MENU_BACK.has(a) && hooks.menu[a] && hist.stack[hist.stack.length - 1] === 'dlgMenu' && !hist.pendingBack) {
-      history.replaceState(Object.assign({}, history.state, { menuBack: 1 }), '');
-      hist.stack.pop();
-      m.dataset.popClose = '1';
-      m.close();
-      Usage.track('menu', { a });
-      hooks.menu[a]();
-      const top = hist.stack[hist.stack.length - 1];
-      const d = top && document.getElementById(top);
-      if (d && d.open) d.dataset.fromMenu = '1';
-      return;
-    }
-    // any other item: ☰ goes, and what the item opens takes over its entry (freeEntry)
+    // ☰ goes, and what the item opens takes over its entry (freeEntry): Back from there is the reader
     if (m.open && hist.stack[hist.stack.length - 1] === 'dlgMenu' && !hist.pendingBack) {
       hist.stack.pop();
       m.dataset.popClose = '1';
@@ -2382,7 +2350,7 @@ p{margin:0 0 .9em}
   // a new address typed in / a link to this page (Back and Forward: popstate → restoreEntry)
   window.addEventListener('hashchange', () => {
     const s = history.state;
-    if (s && (s.y != null || s.dlg || s.sel || s.root)) return;
+    if (s && (s.y != null || s.dlg || s.sel)) return;
     const r = parseHash();
     if (!r) return;
     if (r.b !== cur.book || r.c !== cur.chapter || r.v) {
@@ -2902,8 +2870,6 @@ p{margin:0 0 .9em}
   } else {
     startAtFirst();
   }
-  // the installed app, just started: its first entry becomes root (atRoot)
-  if (isStandalone && history.length === 1) history.replaceState({ root: 1, d: 0 }, '', location.href);
   applyPermissions();
   renderAccount();
   if (!cloudMode) runPendingOpen();
