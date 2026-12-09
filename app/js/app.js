@@ -801,13 +801,29 @@
   // wait in hist.queue until that has happened, so the URL stays right.
   // hist.stack: a dialog id | 'sel' | { dlg, undo } (a step inside dialog dlg).
   // hist.depth: the position of the current entry (state.d), to tell Back from Forward.
-  const hist = { stack: [], pendingBack: 0, queue: [], depth: 0, free: false };
+  const hist = { stack: [], pendingBack: 0, queue: [], depth: 0, free: false, morePops: 0, watch: 0 };
   const historyBusy = () => hist.stack.length > 0 || hist.pendingBack > 0;
+  // Entries asked to go while a Back is still on its way go right after it, before anything that
+  // waits in hist.queue: a jump queued in between would be pushed and then taken off again with the
+  // entries below it (the reader showed the new chapter, but the address and Back the old one).
   function popEntries(n) {
     if (!n) return;
-    if (hist.pendingBack) { hist.queue.push(() => popEntries(n)); return; }
+    if (hist.pendingBack) { hist.morePops += n; return; }
     hist.pendingBack++;
     history.go(-n);
+    watchBack();
+  }
+  // a Back that never arrives (the browser dropped it) must not leave every later tap waiting in the
+  // queue — chapters that don't open, dialogs that don't come up: after 1.5 s go on without it
+  function watchBack() {
+    clearTimeout(hist.watch);
+    hist.watch = setTimeout(() => {
+      if (!hist.pendingBack) return;
+      console.warn('history: Back did not arrive, going on');
+      hist.pendingBack = 0;
+      hist.morePops = 0;
+      hist.queue.splice(0).forEach((fn) => fn());
+    }, 1500);
   }
   function pushEntry(item, state) {
     hist.stack.push(item);
@@ -837,6 +853,10 @@
   function openDialog(d) {
     if (d.open) return;
     if (hist.pendingBack) { hist.queue.push(() => openDialog(d)); return; }
+    // a dialog never sits on the selected verses' history entry: the selection goes and the dialog
+    // takes its entry over. (Left under the picker or the search, clearing it when a chapter was
+    // chosen removed the dialog's entry instead, and the address and Back went back to the old chapter.)
+    if (selection.size) clearSelection();
     d.showModal();
     pushEntry(d.id, { dlg: d.id });
   }
@@ -849,7 +869,11 @@
     const was = hist.depth;
     hist.depth = (history.state && history.state.d) || 0;
     if (hist.pendingBack) {
-      if (--hist.pendingBack === 0) hist.queue.splice(0).forEach((fn) => fn());
+      if (--hist.pendingBack === 0) {
+        clearTimeout(hist.watch);
+        if (hist.morePops) { const n = hist.morePops; hist.morePops = 0; popEntries(n); return; }
+        hist.queue.splice(0).forEach((fn) => fn());
+      }
       return;
     }
     const editorOpen = () => $('#dlgEditor').open && editorDirty();
